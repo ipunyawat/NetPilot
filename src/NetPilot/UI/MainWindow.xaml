@@ -1,0 +1,281 @@
+<ui:FluentWindow x:Class="NetPilot.UI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:local="clr-namespace:NetPilot.UI"
+    Title="NetPilot" Width="780" Height="720" MinWidth="680" MinHeight="460"
+    WindowStartupLocation="CenterScreen" WindowBackdropType="Mica" ExtendsContentIntoTitleBar="True">
+  <Window.Resources>
+    <Style x:Key="Caption" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="SettingLabel" TargetType="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,0,16,0" />
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition />
+    </Grid.RowDefinitions>
+    <ui:TitleBar Title="NetPilot" />
+    <StackPanel Grid.Row="1" Margin="20,4,20,0">
+      <ui:InfoBar x:Name="Notice" IsOpen="False" IsClosable="True" Margin="0,0,0,8" />
+      <ui:InfoBar x:Name="Tunnel" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,8" />
+      <Grid x:Name="LocationRow" Visibility="Collapsed" Margin="0,0,0,8">
+        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <ui:InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="{DynamicResource S.location}" />
+        <ui:Button Grid.Column="1" Content="{DynamicResource S.location.open}" Click="OnOpenLocation" Margin="8,0,0,0" />
+      </Grid>
+    </StackPanel>
+    <TabControl x:Name="Tabs" Grid.Row="2" Margin="20,0,20,16" SelectionChanged="OnTabChanged">
+
+      <TabItem Header="{DynamicResource S.tab.adapters}">
+        <Grid Margin="0,12,0,0">
+          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+          <Grid Margin="12,0,12,12">
+            <StackPanel HorizontalAlignment="Left">
+              <ui:ToggleSwitch x:Name="Auto" Content="{DynamicResource S.auto}" Checked="OnAuto" Unchecked="OnAuto"
+                               AutomationProperties.Name="{DynamicResource S.auto}" />
+              <TextBlock Text="{DynamicResource S.auto.desc}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <ui:ToggleSwitch x:Name="ShowAll" Content="{DynamicResource S.showAll}" Checked="OnShowAll" Unchecked="OnShowAll" Margin="0,0,16,0"
+                               AutomationProperties.Name="{DynamicResource S.showAll}" />
+              <ui:Button Content="{DynamicResource S.reset}" ToolTip="{DynamicResource S.reset.tip}" Click="OnReset"
+                         Icon="{ui:SymbolIcon ArrowReset24}" AutomationProperties.Name="{DynamicResource S.reset}" />
+            </StackPanel>
+          </Grid>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="AdapterItems" Margin="12,0,12,0" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderThickness="1"
+                          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" CornerRadius="8" Padding="16" Margin="0,0,0,10">
+                    <StackPanel>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="44" /><ColumnDefinition /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:SymbolIcon Symbol="{Binding Icon}" FontSize="26" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                        <StackPanel Grid.Column="1">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
+                            <Border Visibility="{Binding ActiveVisibility}" Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="9" Padding="8,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                              <TextBlock Text="{DynamicResource S.active}" FontSize="12" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                            </Border>
+                            <Border Visibility="{Binding SelectedVisibility}" BorderThickness="1" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                                    CornerRadius="9" Padding="8,0" Margin="10,0,0,0" VerticalAlignment="Center">
+                              <TextBlock Text="{DynamicResource S.selected}" FontSize="12" />
+                            </Border>
+                          </StackPanel>
+                          <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding Status}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Content="{DynamicResource S.use}" Click="OnSelect" Tag="{Binding Id}"
+                                   IsEnabled="{Binding CanUse}" Visibility="{Binding UseVisibility}" VerticalAlignment="Top"
+                                   AutomationProperties.Name="{Binding UseName}" />
+                      </Grid>
+                      <Grid Margin="44,12,0,0" Visibility="{Binding WifiVisibility}">
+                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="200" /></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
+                          <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SignalText}" FontSize="13" />
+                            <TextBlock Text="{DynamicResource S.signal}" Style="{StaticResource Caption}" />
+                          </DockPanel>
+                          <ProgressBar Value="{Binding Quality, Mode=OneWay}" Maximum="100" Height="4" Foreground="{Binding SignalBrush}"
+                                       AutomationProperties.Name="{DynamicResource S.signal}" />
+                        </StackPanel>
+                        <local:Sparkline Grid.Column="1" Height="36" Samples="{Binding History}" Stroke="{Binding SignalBrush}" />
+                      </Grid>
+                      <Grid Margin="44,12,0,0" Visibility="{Binding StatsVisibility}">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="5*" /><ColumnDefinition Width="5*" /><ColumnDefinition Width="3*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock Text="{DynamicResource S.speed}" Style="{StaticResource Caption}" />
+                          <TextBlock Text="{Binding SpeedText}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                          <TextBlock Text="{DynamicResource S.ping}" Style="{StaticResource Caption}" />
+                          <TextBlock Text="{Binding PingText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                          <TextBlock Text="{DynamicResource S.metric}" Style="{StaticResource Caption}" />
+                          <TextBlock Text="{Binding MetricText}" />
+                        </StackPanel>
+                      </Grid>
+                      <StackPanel Margin="44,14,0,0" Visibility="{Binding SpeedVisibility}">
+                        <Grid Margin="0,0,0,10" Visibility="{Binding SpeedResultVisibility}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" /><ColumnDefinition Width="130" /><ColumnDefinition />
+                          </Grid.ColumnDefinitions>
+                          <StackPanel>
+                            <TextBlock Text="{DynamicResource S.speedtest.down}" Style="{StaticResource Caption}" />
+                            <TextBlock Text="{Binding DownText}" FontSize="28" FontWeight="SemiBold" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1">
+                            <TextBlock Text="{DynamicResource S.speedtest.up}" Style="{StaticResource Caption}" />
+                            <TextBlock Text="{Binding UpText}" FontSize="28" FontWeight="SemiBold" />
+                          </StackPanel>
+                          <local:SpeedGraph Grid.Column="2" Height="52" Points="{Binding SpeedPoints}"
+                                            Stroke="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal">
+                          <ui:Button Content="{Binding SpeedButton}" Click="OnSpeedTest" Tag="{Binding Id}" IsEnabled="{Binding CanTestSpeed}"
+                                     AutomationProperties.Name="{Binding SpeedButtonName}" />
+                          <TextBlock Text="{Binding SpeedStatus}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </StackPanel>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="{DynamicResource S.tab.networks}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12,12,12,0">
+            <Grid Margin="0,0,0,12">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <TextBlock Text="{DynamicResource S.net.adapter}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox x:Name="NetAdapter" MinWidth="220" DisplayMemberPath="Name" SelectionChanged="OnNetAdapterChanged"
+                          AutomationProperties.Name="{DynamicResource S.net.adapter}" />
+              </StackPanel>
+              <ui:Button x:Name="ScanButton" Content="{DynamicResource S.net.scan}" Click="OnScan" HorizontalAlignment="Right" />
+            </Grid>
+            <TextBlock x:Name="NetEmpty" Visibility="Collapsed" Margin="4,8" TextWrapping="Wrap" />
+            <ItemsControl x:Name="NetItems" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Padding="12,8" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition /><ColumnDefinition Width="90" /><ColumnDefinition Width="170" /><ColumnDefinition Width="120" />
+                      </Grid.ColumnDefinitions>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding RssiText}" Foreground="{Binding Brush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Others}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <ui:Button Grid.Column="3" Content="{DynamicResource S.net.connect}" Tag="{Binding}" Click="OnConnect"
+                                 Visibility="{Binding ConnectVisibility}" HorizontalAlignment="Right" />
+                      <TextBlock Grid.Column="3" Text="{Binding StateText}" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="{DynamicResource S.copy.title}" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,2" />
+            <TextBlock Text="{DynamicResource S.copy.desc}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,10" />
+            <StackPanel x:Name="CopyPanel">
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <TextBlock Text="{DynamicResource S.copy.from}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox x:Name="CopySource" MinWidth="220" DisplayMemberPath="Name" SelectionChanged="OnCopySourceChanged"
+                          AutomationProperties.Name="{DynamicResource S.copy.from}" />
+              </StackPanel>
+              <ItemsControl x:Name="ProfileItems" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <CheckBox IsChecked="{Binding Checked}" AutomationProperties.Name="{Binding Name}"><TextBlock Text="{Binding Name}" /></CheckBox>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ui:Button x:Name="CopyButton" Content="{DynamicResource S.copy.button}" Click="OnCopy" Margin="0,8,0,12" />
+            </StackPanel>
+            <TextBlock x:Name="CopyInfo" Margin="0,4,0,12" Visibility="Collapsed" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="{DynamicResource S.tab.compare}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12,12,12,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /><ColumnDefinition Width="3*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="{DynamicResource S.cmp.pick}" VerticalAlignment="Center" Margin="12,0,0,0" />
+              <ComboBox x:Name="CompareA" Grid.Column="1" DisplayMemberPath="Name" SelectionChanged="OnCompareChoice" Margin="0,0,10,0"
+                        AutomationProperties.Name="{DynamicResource S.cmp.first}" />
+              <ComboBox x:Name="CompareB" Grid.Column="2" DisplayMemberPath="Name" SelectionChanged="OnCompareChoice"
+                        AutomationProperties.Name="{DynamicResource S.cmp.second}" />
+            </Grid>
+            <TextBlock x:Name="CompareNeedTwo" Text="{DynamicResource S.cmp.needTwo}" Margin="12,16" Visibility="Collapsed" />
+            <StackPanel x:Name="CompareBody">
+              <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,14,0,10"
+                      BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock x:Name="CompareVerdict" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="CompareReason" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                  </StackPanel>
+                  <ui:Button x:Name="CompareUse" Grid.Column="1" Click="OnCompareUse" Margin="0,0,8,0" VerticalAlignment="Center" />
+                  <ui:Button x:Name="CompareTest" Grid.Column="2" Click="OnCompareTest" Appearance="Primary" VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+              <ItemsControl x:Name="CompareRows" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Padding="12,9" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /><ColumnDefinition Width="3*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Label}" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                          <TextBlock Text="{Binding A}" FontWeight="{Binding AWeight}" />
+                          <ui:SymbolIcon Symbol="CheckmarkCircle24" Filled="True" FontSize="16" Margin="8,0,0,0" Visibility="{Binding AWins}"
+                                         Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal">
+                          <TextBlock Text="{Binding B}" FontWeight="{Binding BWeight}" />
+                          <ui:SymbolIcon Symbol="CheckmarkCircle24" Filled="True" FontSize="16" Margin="8,0,0,0" Visibility="{Binding BWins}"
+                                         Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="{DynamicResource S.tab.settings}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12,16,12,0">
+            <Grid Margin="0,0,0,16">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="200" /></Grid.ColumnDefinitions>
+              <TextBlock Text="{DynamicResource S.set.language}" Style="{StaticResource SettingLabel}" />
+              <ComboBox x:Name="LanguageBox" Grid.Column="1" SelectionChanged="OnLanguage" AutomationProperties.Name="{DynamicResource S.set.language}">
+                <ComboBoxItem Content="ไทย" Tag="th" /><ComboBoxItem Content="English" Tag="en" />
+              </ComboBox>
+            </Grid>
+            <Grid Margin="0,0,0,20">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="200" /></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,16,0">
+                <TextBlock Text="{DynamicResource S.set.startup}" />
+                <TextBlock Text="{DynamicResource S.set.startup.desc}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ui:ToggleSwitch x:Name="Startup" Grid.Column="1" Checked="OnStartup" Unchecked="OnStartup" AutomationProperties.Name="{DynamicResource S.set.startup}" />
+            </Grid>
+            <StackPanel x:Name="Numbers" />
+            <ui:Button Content="{DynamicResource S.set.logs}" Click="OnOpenLogs" Icon="{ui:SymbolIcon FolderOpen24}" Margin="0,8,0,0" />
+            <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" Margin="0,16,0,0" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </Grid>
+</ui:FluentWindow>

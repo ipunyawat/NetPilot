@@ -1,0 +1,176 @@
+using NetPilot.Core;
+using Xunit;
+
+namespace NetPilot.Tests;
+
+public class AutoSelectorTests
+{
+    private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid(), Lan = Guid.NewGuid();
+    private static readonly DateTime T0 = new(2026, 1, 1);
+    private static readonly TimeSpan Hold = TimeSpan.FromSeconds(15);
+    private readonly AutoSelector _s = new();
+
+    private static Candidate Wifi(Guid id, double score, bool healthy = true, bool failing = false, bool online = true) =>
+        new(id, false, online, healthy, failing, score);
+    private static Candidate Cable(bool healthy = true, bool failing = false, bool online = true) =>
+        new(Lan, true, online, healthy, failing, -100);
+    private Decision At(double seconds, Guid? current, params Candidate[] c) => _s.Decide(c, current, T0.AddSeconds(seconds), 6, Hold);
+
+    [Fact]
+    public void Switches_only_after_advantage_held_long_enough()
+    {
+        Candidate[] c = [Wifi(A, -71), Wifi(B, -64)];
+        Assert.Equal(A, At(0, A, c).Target);
+        Assert.Equal(A, At(14, A, c).Target);
+        Assert.Equal(new Decision(B, SwitchReason.BetterSignal), At(15, A, c));
+    }
+
+    [Fact]
+    public void Dip_below_threshold_restarts_the_hold_timer()
+    {
+        At(0, A, Wifi(A, -71), Wifi(B, -64));
+        At(10, A, Wifi(A, -66), Wifi(B, -64));
+        Assert.Equal(A, At(16, A, Wifi(A, -71), Wifi(B, -64)).Target);
+        Assert.Equal(B, At(31, A, Wifi(A, -71), Wifi(B, -64)).Target);
+    }
+
+    [Fact]
+    public void Small_advantage_never_switches()
+    {
+        for (var t = 0; t < 300; t += 15) Assert.Equal(A, At(t, A, Wifi(A, -70), Wifi(B, -65)).Target);
+    }
+
+    [Fact]
+    public void Lost_or_failing_adapter_is_replaced_at_once()
+    {
+        Assert.Equal(new Decision(B, SwitchReason.Lost), At(0, A, Wifi(A, -50, online: false), Wifi(B, -80)));
+        Assert.Equal(new Decision(B, SwitchReason.PingFailed), At(0, A, Wifi(A, -50, false, true), Wifi(B, -80)));
+    }
+
+    [Fact]
+    public void Stays_put_when_every_ping_fails() =>
+        Assert.Equal(new Decision(A, SwitchReason.None), At(0, A, Wifi(A, -60, false, true), Wifi(B, -50, false, true)));
+
+    [Fact]
+    public void Keeps_target_when_everything_is_offline() =>
+        Assert.Equal(new Decision(A, SwitchReason.None), At(0, A, Wifi(A, -60, online: false)));
+
+    [Fact]
+    public void Lan_wins_immediately_and_is_never_left_for_wifi()
+    {
+        Assert.Equal(new Decision(Lan, SwitchReason.LanAvailable), At(0, A, Wifi(A, -40), Cable()));
+        Assert.Equal(Lan, At(60, Lan, Wifi(A, -40), Cable()).Target);
+    }
+
+    [Fact]
+    public void Lan_that_just_failed_must_prove_itself()
+    {
+        Assert.Equal(A, At(0, Lan, Wifi(A, -60), Cable(false, true)).Target);
+        Assert.Equal(A, At(5, A, Wifi(A, -60), Cable()).Target);
+        Assert.Equal(A, At(19, A, Wifi(A, -60), Cable()).Target);
+        Assert.Equal(Lan, At(20, A, Wifi(A, -60), Cable()).Target);
+    }
+
+    [Fact]
+    public void Score_difference_equals_rssi_difference_when_the_rest_is_equal() =>
+        Assert.Equal(6, AutoSelector.ScoreWifi(-60, 400, 10, 0) - AutoSelector.ScoreWifi(-66, 400, 10, 0), 6);
+}
+
+public class ComparerTests
+{
+    private static AdapterInfo Adapter(int rssi, double ping, bool online = true, ulong mbps = 200) => new()
+    {
+        Id = Guid.NewGuid(), Index = 1, Name = "x", Model = "x", Kind = AdapterKind.WifiInternal, IsPhysical = true,
+        State = online ? LinkState.Connected : LinkState.Disconnected,
+        IPv4 = online ? System.Net.IPAddress.Loopback : null, HasGateway = online, RxBps = mbps * 1_000_000,
+        Wifi = new WifiInfo("", "", null, "", 50, rssi), Ping = new PingInfo((int)ping, ping, 1, 0)
+    };
+    private static SpeedState Speed(double down, double up) => new() { Phase = SpeedPhase.Done, DownMbps = down, UpMbps = up };
+
+    [Fact]
+    public void Real_speed_beats_signal_strength()
+    {
+        AdapterInfo a = Adapter(-50, 20), b = Adapter(-70, 20);
+        Assert.Equal(1, AdapterComparer.Compare(a, Speed(50, 50), b, Speed(100, 50)).Winner);
+        Assert.Equal(-1, AdapterComparer.Compare(b, Speed(100, 50), a, Speed(50, 50)).Winner); // same answer swapped
+    }
+
+    [Fact]
+    public void Equal_adapters_tie_and_untested_is_preliminary()
+    {
+        var r = AdapterComparer.Compare(Adapter(-60, 20), null, Adapter(-60, 21), Speed(100, 100));
+        Assert.Equal(0, r.Winner);
+        Assert.True(r.Preliminary);
+    }
+
+    [Fact]
+    public void Online_adapter_wins_over_offline_one()
+    {
+        var r = AdapterComparer.Compare(Adapter(-40, 5, false), Speed(900, 900), Adapter(-80, 90), null);
+        Assert.Equal(1, r.Winner);
+        Assert.True(r.OnlyOneOnline);
+        Assert.Null(AdapterComparer.Compare(Adapter(-40, 5, false), null, Adapter(-40, 5, false), null).Winner);
+    }
+}
+
+public class MiscTests
+{
+    [Theory]
+    [InlineData(2412, 1, "2.4 GHz")]
+    [InlineData(2472, 13, "2.4 GHz")]
+    [InlineData(2484, 14, "2.4 GHz")]
+    [InlineData(5180, 36, "5 GHz")]
+    [InlineData(5885, 177, "5 GHz")]
+    [InlineData(5955, 1, "6 GHz")]
+    [InlineData(7115, 233, "6 GHz")]
+    public void Frequency_maps_to_channel_and_band(int mhz, int channel, string band)
+    {
+        Assert.Equal(channel, WifiText.Channel(mhz));
+        Assert.Equal(band, WifiText.Band(mhz, channel));
+    }
+
+    [Theory]
+    [InlineData(0u, 0u, 50u)]
+    [InlineData(256u, 0u, 271u)] // static gateway on the target: the others must rise above 5 + 256
+    [InlineData(0u, 256u, 50u)]
+    public void Other_metric_always_loses_to_target(uint targetRoute, uint otherRoute, uint expected)
+    {
+        var m = MetricService.OtherMetric(new Settings(), targetRoute, otherRoute);
+        Assert.Equal(expected, m);
+        Assert.True(m + otherRoute > 5 + targetRoute);
+    }
+
+    [Fact]
+    public void Ping_stats()
+    {
+        var p = new PingStats();
+        foreach (var v in new int?[] { 10, 14, null, 12 }) p.Add(v);
+        Assert.Equal(12, p.Info!.AvgMs);
+        Assert.Equal(3, p.Info.JitterMs);
+        Assert.Equal(25, p.Info.LossPercent);
+        Assert.Equal(0, p.ConsecutiveFails);
+    }
+
+    [Fact]
+    public void Speed_average_ignores_warmup_and_live_uses_last_second()
+    {
+        var m = new SpeedMeter();
+        long bytes = 0;
+        for (var i = 1; i <= 20; i++) // 0.5 s steps: slow for 2 s, 80 Mbps until 9 s, then 160 Mbps
+        {
+            bytes += i <= 4 ? 100_000 : i <= 18 ? 5_000_000 : 10_000_000;
+            m.Add(i * 0.5, bytes);
+        }
+        Assert.Equal(160, m.LiveMbps, 3);
+        Assert.Equal(90, m.AverageMbps, 3);
+    }
+
+    [Fact]
+    public void Bad_settings_are_clamped()
+    {
+        var s = new Settings { Language = "xx", UiRefreshSeconds = 0, PreferredMetric = 60, OtherMetric = 50 };
+        s.Normalize();
+        Assert.Equal(("th", 1), (s.Language, s.UiRefreshSeconds));
+        Assert.True(s.OtherMetric > s.PreferredMetric);
+    }
+}
