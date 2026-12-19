@@ -47,6 +47,8 @@ public sealed class TrayController : IDisposable
         monitor.Updated += s => _icon.Dispatcher.BeginInvoke(() => OnUpdated(s));
         monitor.AutoSwitched += (from, to, why) => _icon.Dispatcher.BeginInvoke(() =>
             Toast(L.F("toast.switched", to.Name), L.F("why." + why, from?.Name ?? "")));
+        monitor.NetworkSwitched += (a, r) => _icon.Dispatcher.BeginInvoke(() =>
+            Toast(a.Name, r.Success ? L.F("toast.network", r.To.Trim()) : L.F("toast.network.failed", r.To.Trim(), r.From.Trim())));
         monitor.AdapterArrived += a => _icon.Dispatcher.BeginInvoke(() =>
             Toast(L.F("toast.arrived", a.Name), $"{L.T("kind." + a.Kind)} · {a.Model}"));
     }

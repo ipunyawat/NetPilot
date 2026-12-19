@@ -5,6 +5,93 @@ using Xunit;
 
 namespace NetPilot.Tests;
 
+public class NetworkSelectorTests
+{
+    private static readonly Guid A = Guid.NewGuid();
+    private static readonly DateTime T0 = new(2026, 1, 1);
+    private static readonly NetCandidate Office = new("Office", "Office profile", -55, "5 GHz");
+    private readonly NetworkSelector _n = new();
+
+    private bool Scan(double s, string ssid = "Home", int rssi = -72) => _n.WantsScan(A, ssid, rssi, T0.AddSeconds(s), false);
+    private NetCandidate? Eval(double s, params NetCandidate[] c) => _n.Evaluate(A, -72, "5 GHz", c, T0.AddSeconds(s), 6);
+    private SwitchOutcome? Check(double s, string? ssid, bool internet) => _n.Check(ssid, internet, T0.AddSeconds(s));
+    private void Move()
+    {
+        Assert.True(Scan(0));
+        Assert.Null(Eval(5, Office)); // once could be a fluke
+        Assert.False(Scan(10));
+        Assert.True(Scan(26)); // looks again soon
+        Assert.Equal(Office, Eval(31, Office));
+        _n.Started(A, "Home profile", Office, T0.AddSeconds(31));
+    }
+
+    [Fact]
+    public void Moves_after_two_scans_and_rests()
+    {
+        Move();
+        Assert.True(_n.Busy);
+        Assert.Null(Check(33, null, false)); // joining
+        Assert.Equal(new SwitchOutcome(true, "Home", "Office", null), Check(38, "Office", true));
+        Assert.False(_n.Busy);
+        Assert.False(Scan(60, "Office")); // even if weak again
+        Assert.True(Scan(200, "Office"));
+    }
+
+    [Fact]
+    public void Goes_back_without_internet_and_does_not_retry()
+    {
+        Move();
+        Assert.Null(Check(60, "Office", false));
+        Assert.Equal(new SwitchOutcome(false, "Home", "Office", "Home profile"), Check(75, "Office", false));
+        Assert.True(Scan(300));
+        Assert.Null(Eval(305, Office));
+        Assert.Null(Eval(330, Office));
+    }
+
+    [Theory]
+    [InlineData("Home", 75)]  // Windows already went back
+    [InlineData("Other", 75)] // somebody chose a third one
+    [InlineData(null, 5000)]  // slept in between
+    public void Failed_move_leaves_other_changes_alone(string? now, double at)
+    {
+        Move();
+        Assert.Equal(new SwitchOutcome(false, "Home", "Office", null), Check(at, now, false));
+    }
+
+    [Fact]
+    public void Good_signal_or_small_advantage_is_left_alone()
+    {
+        Assert.False(Scan(0, rssi: -58));
+        Assert.True(Scan(1));
+        // 2.4 GHz has to be much stronger to be worth it
+        NetCandidate slow = new("Slow", "Slow", -60, "2.4 GHz"), close = new("Close", "Close", -67, "5 GHz");
+        for (var i = 0; i < 3; i++) Assert.Null(Eval(5 + i, slow, close));
+    }
+
+    [Fact]
+    public void Scans_get_rarer_until_the_signal_drops()
+    {
+        var times = Enumerable.Range(0, 3600).Where(t => Scan(t)).ToList();
+        Assert.Equal([0, 60, 180, 420, 900], times.Take(5));
+        Assert.InRange(times.Count, 9, 11);
+        Assert.True(Scan(3600, rssi: -80));
+    }
+
+    [Fact]
+    public void Choices_of_the_user_are_respected()
+    {
+        Assert.True(Scan(0));
+        _n.UserPicked(A, "Cafe", T0.AddSeconds(1));
+        Assert.False(Scan(30)); // still joining
+        Assert.Null(Eval(31, Office));
+        Assert.False(Scan(40, "Cafe"));
+        Assert.False(Scan(9000, "Cafe"));
+        // Left the place: back to normal after the rest that follows any outside change
+        Assert.False(Scan(9100, "Home"));
+        Assert.True(Scan(9800, "Home"));
+    }
+}
+
 public class SignalSimTests
 {
     private static readonly SimAp Ap = new(0, 2, 1, 20);

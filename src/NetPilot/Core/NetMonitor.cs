@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Net;
 using NetPilot.Native;
 
@@ -17,6 +18,9 @@ public sealed class NetMonitor : IDisposable
     private readonly Settings _settings;
     private readonly AdapterScanner _scanner;
     private readonly AutoSelector _selector = new();
+    private readonly NetworkSelector _networks = new();
+    /// <summary>Scans started for <see cref="_networks"/> whose results have not been looked at yet.</summary>
+    private readonly Dictionary<Guid, DateTime> _scans = [];
     private readonly ConcurrentQueue<Action> _commands = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly CancellationTokenSource _cts = new();
@@ -56,6 +60,8 @@ public sealed class NetMonitor : IDisposable
     public event Action<Snapshot>? Updated;
     public event Action<AdapterInfo?, AdapterInfo, SwitchReason>? AutoSwitched;
     public event Action<AdapterInfo>? AdapterArrived;
+    /// <summary>An adapter moved to another Wi-Fi network, or tried to and went back.</summary>
+    public event Action<AdapterInfo, SwitchOutcome>? NetworkSwitched;
 
     public NetMonitor(Settings settings)
     {
@@ -96,8 +102,20 @@ public sealed class NetMonitor : IDisposable
             : _settings.SelectedAdapter is null ? SelectionMode.Windows : SelectionMode.Manual;
         _autoTarget = null;
         _selector.Reset();
+        _networks.Reset();
         _settings.Save();
     });
+
+    public void SetAutoNetwork(bool on) => Post(() =>
+    {
+        Log.Info($"Automatic network switching {(on ? "on" : "off")}");
+        _settings.AutoNetwork = on;
+        _networks.Reset();
+        _settings.Save();
+    });
+
+    /// <summary>The user chose a network by hand; automatic switching leaves it alone.</summary>
+    public void UserPickedNetwork(Guid adapter, string ssid) => Post(() => _networks.UserPicked(adapter, ssid, DateTime.UtcNow));
 
     public Task<bool> ResetMetrics()
     {
@@ -165,6 +183,8 @@ public sealed class NetMonitor : IDisposable
     private async Task WaitForWork(CancellationToken ct)
     {
         _interval = RefreshInterval(_settings, _uiVisible, Power.OnBattery, Power.DisplayOff);
+        // Results of a scan or a network change are due shortly.
+        if (_networks.Busy || _scans.Count > 0) _interval = TimeSpan.FromSeconds(Math.Min(_interval.TotalSeconds, 5));
         var due = DateTime.UtcNow + _interval;
         while (due - DateTime.UtcNow is { Ticks: > 0 } left)
         {
@@ -220,6 +240,13 @@ public sealed class NetMonitor : IDisposable
             _autoTarget = target;
         }
 
+        if (!auto || !_settings.AutoNetwork)
+        {
+            _scans.Clear();
+            if (_networks.Busy) _networks.Reset();
+        }
+        else if (!paused) SwitchNetworks(adapters, active);
+
         if (target is { } id && MetricService.Apply(adapters, id, _settings))
         {
             (active, tunnel) = FindActive(adapters);
@@ -236,6 +263,81 @@ public sealed class NetMonitor : IDisposable
             _settings.Mode, target, tunnel, _scanner.LocationBlocked);
         _lastTick = DateTime.UtcNow;
         Updated?.Invoke(Latest);
+    }
+
+    /// <summary>Moves a Wi-Fi adapter to a stronger saved network; see <see cref="NetworkSelector"/> for when.</summary>
+    private void SwitchNetworks(List<AdapterInfo> adapters, Guid? active)
+    {
+        var now = DateTime.UtcNow;
+        if (_networks.BusyAdapter is { } moving)
+        {
+            var a = adapters.FirstOrDefault(x => x.Id == moving);
+            var working = a is { Online: true } && _pings.GetValueOrDefault(moving) is { HasSamples: true, ConsecutiveFails: 0 };
+            if (_networks.Check(a?.Wifi?.Ssid, working, now) is { } outcome)
+            {
+                Log.Info($"Network change on {a?.Name ?? "a removed adapter"} {(outcome.Success ? "succeeded" : "failed: no internet")}");
+                if (a is not null)
+                {
+                    if (outcome.GoBackTo is { } profile) TryConnect(a, profile);
+                    NetworkSwitched?.Invoke(a, outcome);
+                }
+            }
+            return;
+        }
+
+        // With the cable in use nobody benefits, and with the screen off nobody is waiting.
+        if (Power.DisplayOff || adapters.FirstOrDefault(a => a.Id == active) is { IsLan: true }) { _scans.Clear(); return; }
+
+        // The adapter in use comes last: if an idle one can be improved, no connection has to be interrupted.
+        foreach (var a in adapters.Where(a => a is { IsPhysical: true, Online: true, Wifi.Ssid.Length: > 0 }).OrderBy(a => a.Id == active))
+        {
+            var wifi = a.Wifi!;
+            try
+            {
+                if (_networks.WantsScan(a.Id, wifi.Ssid, wifi.Rssi, now, Power.OnBattery))
+                {
+                    _scans[a.Id] = now;
+                    Wlan.Scan(a.Id);
+                }
+                // Drivers must finish a scan within 4 seconds
+                else if (_scans.TryGetValue(a.Id, out var started) && now - started > TimeSpan.FromSeconds(4.5))
+                {
+                    _scans.Remove(a.Id);
+                    var to = _networks.Evaluate(a.Id, wifi.Rssi, wifi.Band, SavedNetworks(a.Id), now, _settings.SwitchThresholdDb);
+                    if (to is null || Wlan.GetConnection(a.Id) is not { } c) continue;
+                    if (!Wlan.ConnectsAutomatically(a.Id, to.Profile)) { _networks.Reject(a.Id, to.Ssid, now); continue; }
+                    Log.Info($"Network change on {a.Name}: {wifi.Rssi} dBm {wifi.Band} -> {to.Rssi} dBm {to.Band}");
+                    if (!TryConnect(a, to.Profile)) { _networks.Reject(a.Id, to.Ssid, now); continue; }
+                    _networks.Started(a.Id, c.Profile, to, now);
+                    _pings.Remove(a.Id); // they say nothing about the new network
+                    _scans.Clear();
+                    return;
+                }
+            }
+            catch (Win32Exception e)
+            {
+                _scans.Remove(a.Id);
+                // Without location access Windows hides the list; the window already tells the user.
+                if (e.NativeErrorCode != WlanClient.ACCESS_DENIED) Log.Error($"Looking for networks on {a.Name} failed", e);
+            }
+        }
+        foreach (var gone in _scans.Where(s => now - s.Value > TimeSpan.FromMinutes(1)).Select(s => s.Key).ToList()) _scans.Remove(gone);
+    }
+
+    /// <summary>Networks in range with a saved profile. Open ones are left out: anyone can set up a strong access point
+    /// with the name of a known open network, and the adapter would move to it.</summary>
+    private List<NetCandidate> SavedNetworks(Guid id)
+    {
+        var saved = Wlan.GetNetworks(id).Where(n => n is { HasProfile: true, Secured: true, Connectable: true, Connected: false })
+            .GroupBy(n => n.Ssid).ToDictionary(g => g.Key, g => g.First().Profile);
+        return [.. Wlan.GetBssList(id).Where(b => saved.ContainsKey(b.Ssid))
+            .Select(b => new NetCandidate(b.Ssid, saved[b.Ssid], b.Rssi, WifiText.Band(b.FrequencyMhz, null)))];
+    }
+
+    private bool TryConnect(AdapterInfo a, string profile)
+    {
+        try { Wlan.Connect(a.Id, profile); return true; }
+        catch (Win32Exception e) { Log.Error($"Connecting {a.Name} failed", e); return false; }
     }
 
     private void DetectArrivals(List<AdapterInfo> adapters, DateTime now)

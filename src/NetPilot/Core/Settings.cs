@@ -16,6 +16,8 @@ public sealed class Settings
     public bool ShowAllAdapters { get; set; }
     public SelectionMode Mode { get; set; } = SelectionMode.Windows;
     public Guid? SelectedAdapter { get; set; }
+    /// <summary>In Auto mode, also move Wi-Fi adapters to a stronger saved network.</summary>
+    public bool AutoNetwork { get; set; }
     /// <summary>Adapters whose metric NetPilot changed, so an unplugged one can still be restored later.</summary>
     public HashSet<Guid> TouchedAdapters { get; set; } = [];
 

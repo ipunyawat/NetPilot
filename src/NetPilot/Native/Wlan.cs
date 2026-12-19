@@ -206,6 +206,20 @@ public sealed unsafe class WlanClient : IDisposable
         return true;
     });
 
+    /// <summary>Whether "Connect automatically" is on for a saved network. As in <see cref="CopyProfile"/>, the key
+    /// stays encrypted and the buffer is cleared.</summary>
+    public bool ConnectsAutomatically(Guid id, string profile) => Call(h =>
+    {
+        uint flags = 0;
+        Check(WlanGetProfile(h, id, profile, IntPtr.Zero, out var p, ref flags, IntPtr.Zero));
+        try { return new ReadOnlySpan<char>(p, new string(p).Length).Contains("<connectionMode>auto</connectionMode>", StringComparison.Ordinal); }
+        finally
+        {
+            for (var c = p; *c != 0; c++) *c = '\0';
+            WlanFreeMemory(p);
+        }
+    });
+
     public void Connect(Guid id, string profile) => Call(h =>
     {
         fixed (char* name = profile)

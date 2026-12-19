@@ -40,6 +40,9 @@
               <ui:ToggleSwitch x:Name="Auto" Content="{DynamicResource S.auto}" Checked="OnAuto" Unchecked="OnAuto"
                                AutomationProperties.Name="{DynamicResource S.auto}" />
               <TextBlock Text="{DynamicResource S.auto.desc}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+              <ui:ToggleSwitch x:Name="AutoNetwork" Content="{DynamicResource S.autoNet}" Checked="OnAutoNetwork" Unchecked="OnAutoNetwork" Margin="0,10,0,0"
+                               ToolTip="{DynamicResource S.autoNet.tip}" AutomationProperties.Name="{DynamicResource S.autoNet}" />
+              <TextBlock Text="{DynamicResource S.autoNet.desc}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <ui:ToggleSwitch x:Name="ShowAll" Content="{DynamicResource S.showAll}" Checked="OnShowAll" Unchecked="OnShowAll" Margin="0,0,16,0"

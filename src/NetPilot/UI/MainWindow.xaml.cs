@@ -24,7 +24,7 @@ public sealed class ProfileChoice(string name)
     public bool Checked { get; set; }
 }
 
-public sealed record NetworkRow(string Title, string Detail, int Rssi, string Others, string StateText, string? Profile)
+public sealed record NetworkRow(string Title, string Detail, int Rssi, string Others, string StateText, string? Profile, string Ssid = "")
 {
     public string RssiText => $"{Rssi} dBm";
     public Brush Brush => Signal.BrushFor(Rssi);
@@ -115,6 +115,8 @@ public partial class MainWindow
         RefreshSpeed();
         _syncing = true;
         Auto.IsChecked = s.Mode == SelectionMode.Auto;
+        AutoNetwork.IsChecked = _settings.AutoNetwork;
+        AutoNetwork.IsEnabled = s.Mode == SelectionMode.Auto;
         _syncing = false;
         Tunnel.Message = s.TunnelName is { } t ? L.F("tunnel", t) : "";
         Tunnel.IsOpen = s.TunnelName is not null;
@@ -197,6 +199,8 @@ public partial class MainWindow
 
     private void OnSelect(object sender, RoutedEventArgs e) => _monitor.Select((Guid)((FrameworkElement)sender).Tag);
     private void OnAuto(object sender, RoutedEventArgs e) { if (!_syncing) _monitor.SetAuto(Auto.IsChecked == true); }
+
+    private void OnAutoNetwork(object sender, RoutedEventArgs e) { if (!_syncing) _monitor.SetAutoNetwork(AutoNetwork.IsChecked == true); }
 
     private void OnShowAll(object sender, RoutedEventArgs e)
     {
@@ -327,15 +331,16 @@ public partial class MainWindow
                 string.Join("\n", others.Select(o => o.Seen.TryGetValue(x.Key, out var ob)
                     ? $"{o.Name}: {ob.Rssi} dBm" : L.F("net.notSeen", o.Name))),
                 n is null ? L.T("net.noProfile") : n.Connected ? L.T("net.connected") : "",
-                n is { Connected: false } ? n.Profile : null);
+                n is { Connected: false } ? n.Profile : null, x.Key.Ssid);
         })];
     }
 
     private async void OnConnect(object sender, RoutedEventArgs e)
     {
-        if (NetId is not { } id || ((FrameworkElement)sender).Tag is not NetworkRow { Profile: { } profile }) return;
+        if (NetId is not { } id || ((FrameworkElement)sender).Tag is not NetworkRow { Profile: { } profile, Ssid: var ssid }) return;
         try
         {
+            _monitor.UserPickedNetwork(id, ssid);
             await Task.Run(() => _monitor.Wlan.Connect(id, profile));
             Notify(L.F("net.connecting", profile.Trim()), InfoBarSeverity.Informational);
             await Task.Delay(5000);
