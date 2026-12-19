@@ -13,8 +13,8 @@ public partial class SimulationView
 {
     private enum Drag { None, Orbit, Move, Wall }
 
-    /// <summary>Things snap to this many metres.</summary>
-    private const double GridStep = 0.25;
+    /// <summary>Things snap to this many metres; walls more coarsely, so their ends meet.</summary>
+    private const double GridStep = 0.05, WallStep = 0.25;
     /// <summary>What the camera turns around. Below the floor, so the room sits above the hint and the legend.</summary>
     private Point3D Target => new(0, 0.6 - 0.15 * _scene.Depth, 0);
 
@@ -119,13 +119,15 @@ public partial class SimulationView
         _ => 0
     };
 
-    private (double X, double Z) Snap(double x, double z) =>
-        (Math.Clamp(Math.Round(x / GridStep) * GridStep, 0, _scene.Width), Math.Clamp(Math.Round(z / GridStep) * GridStep, 0, _scene.Depth));
+    private (double X, double Z) Snap(double x, double z, double step) =>
+        (Math.Clamp(Math.Round(x / step) * step, 0, _scene.Width), Math.Clamp(Math.Round(z / step) * step, 0, _scene.Depth));
+
+    private static double StepOf(Item i) => i.Kind == Kind.Wall ? WallStep : GridStep;
 
     private void MoveTo(Item item, double toX, double toZ)
     {
         var from = PositionOf(item);
-        var (x, z) = Snap(toX, toZ);
+        var (x, z) = Snap(toX, toZ, StepOf(item));
         if (item.Kind == Kind.Wall)
         {
             // Moves as a whole: stops at the edge of the room instead of bending.
@@ -134,6 +136,7 @@ public partial class SimulationView
             z = Math.Clamp(z, w.Z1 - Math.Min(w.Z1, w.Z2), w.Z1 + _scene.Depth - Math.Max(w.Z1, w.Z2));
         }
         if ((x, z) == from) return;
+        _reanchor = true;
         Change(item.Kind switch
         {
             Kind.Ap => WithAp(item.Index, a => a with { X = x, Z = z }),
@@ -157,7 +160,7 @@ public partial class SimulationView
             if (DrawWall.IsChecked == true)
             {
                 if (OnPlane(_last, 0) is not var (x, z)) return;
-                _wallStart = _wallEnd = Snap(x, z);
+                _wallStart = _wallEnd = Snap(x, z, WallStep);
                 drag = Drag.Wall;
             }
             else
@@ -195,7 +198,7 @@ public partial class SimulationView
                 MoveTo(_selected, x + _dragOffset.X, z + _dragOffset.Z);
                 break;
             case Drag.Wall when OnPlane(p, 0) is var (x, z):
-                _wallEnd = Snap(x, z);
+                _wallEnd = Snap(x, z, WallStep);
                 Draw();
                 break;
         }
@@ -239,7 +242,7 @@ public partial class SimulationView
         {
             if (_selected.Kind == Kind.None) return;
             var (x, z) = PositionOf(_selected);
-            MoveTo(_selected, x + dx * GridStep, z + dz * GridStep);
+            MoveTo(_selected, x + dx * StepOf(_selected), z + dz * StepOf(_selected));
         }
         else if (e.Key == Key.Delete && _drag == Drag.None) DeleteSelected();
         else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control) UndoLast();
@@ -309,7 +312,7 @@ public partial class SimulationView
     };
 
     private static readonly Color ApColor = Color.FromRgb(0x2F, 0x7C, 0xF6), ClientColor = Color.FromRgb(0xA4, 0x55, 0xE8),
-        SelectedColor = Color.FromRgb(0x20, 0xE0, 0xFF);
+        SelectedColor = Color.FromRgb(0x20, 0xE0, 0xFF), LineLabelColor = Color.FromRgb(0x30, 0x34, 0x3A);
 
     private void Draw()
     {
@@ -352,7 +355,12 @@ public partial class SimulationView
             clear.Add((Camera.Position, () => AddWall(default, new(_wallStart.X, _wallStart.Z, _wallEnd.X, _wallEnd.Z, SimMaterial.Brick))));
         foreach (var x in clear.OrderByDescending(x => (x.At - Camera.Position).LengthSquared)) x.Add();
 
-        for (var i = 0; i < links.Count; i++) AddLabel($"AP {i + 1}", _scene.Aps[i].X, _scene.Aps[i].Height + 0.6, _scene.Aps[i].Z, ApColor);
+        for (var i = 0; i < links.Count; i++)
+        {
+            var ap = _scene.Aps[i];
+            AddLabel(SignalSim.DistanceText(links[i].Distance), (ap.X + c.X) / 2, (ap.Height + c.Height) / 2, (ap.Z + c.Z) / 2, LineLabelColor, below: true);
+            AddLabel($"AP {i + 1}", ap.X, ap.Height + 0.6, ap.Z, ApColor);
+        }
         AddLabel(L.T("sim.client") + (links.Count == 0 ? "" : $"  {best:0} dBm"), c.X, c.Height + 0.5, c.Z, ClientColor);
     }
 
@@ -441,7 +449,7 @@ public partial class SimulationView
         return mesh;
     }
 
-    private void AddLabel(string text, double x, double y, double z, Color color)
+    private void AddLabel(string text, double x, double y, double z, Color color, bool below = false)
     {
         if (Project(World(x, y, z)) is not { } p) return;
         color.A = 0xE0;
@@ -454,7 +462,7 @@ public partial class SimulationView
         };
         label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(label, p.X - label.DesiredSize.Width / 2);
-        Canvas.SetTop(label, p.Y - label.DesiredSize.Height);
+        Canvas.SetTop(label, below ? p.Y + 4 : p.Y - label.DesiredSize.Height);
         Labels.Children.Add(label);
     }
 }

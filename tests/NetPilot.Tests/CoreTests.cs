@@ -39,6 +39,28 @@ public class SignalSimTests
     }
 
     [Fact]
+    public void Client_is_located_along_the_line_by_signal()
+    {
+        var s = Empty with { Client = new(4, 2, 1) };
+        var (x, z) = SignalSim.Locate(s, Ap, At(s, 7).Rssi);
+        Assert.Equal((7, 2), (Math.Round(x, 2), Math.Round(z, 2)));
+        Assert.Equal(s.Width, SignalSim.Locate(s, Ap, -120).X, 1); // weaker than anywhere: stays in the room
+        // On the access point itself there is no direction, but a place is still found
+        Assert.InRange(SignalSim.Locate(s with { Client = new(0, 2, 1) }, Ap, -40).X, 0.1, 10);
+
+        // Behind a wall, not far off in the open, when the signal is too weak for this side of it
+        var walled = s with { Walls = [new(5, 0, 5, 8, SimMaterial.Brick)] };
+        Assert.Equal(6, SignalSim.Locate(walled, Ap, At(walled, 6).Rssi).X, 2);
+    }
+
+    [Theory]
+    [InlineData(0.5, "50 cm")]
+    [InlineData(0.994, "99 cm")]
+    [InlineData(0.996, "1.0 m")]
+    [InlineData(8.23, "8.2 m")]
+    public void Distance_uses_centimetres_up_close(double metres, string text) => Assert.Equal(text, SignalSim.DistanceText(metres));
+
+    [Fact]
     public void Broken_scene_is_repaired_and_survives_saving()
     {
         var s = new SimScene

@@ -114,6 +114,36 @@ public static class SignalSim
         return best;
     }
 
+    /// <summary>Where on the line from the access point through the client the signal would be closest to
+    /// <paramref name="rssi"/>; of equally good places, the one nearest to the client.</summary>
+    public static (double X, double Z) Locate(SimScene s, SimAp ap, double rssi)
+    {
+        double dx = s.Client.X - ap.X, dz = s.Client.Z - ap.Z;
+        var now = Math.Sqrt(dx * dx + dz * dz);
+        if (now < 0.01)
+        {
+            // Right on the access point there is no line yet: head for the middle of the room.
+            (dx, dz) = (s.Width / 2 - ap.X, s.Depth / 2 - ap.Z);
+            if (Math.Abs(dx) + Math.Abs(dz) < 0.01) (dx, dz) = (1, 0);
+        }
+        var length = Math.Sqrt(dx * dx + dz * dz);
+        (dx, dz) = (dx / length, dz / length);
+
+        const double step = 0.05;
+        var best = (Error: double.MaxValue, Away: 0.0, X: s.Client.X, Z: s.Client.Z);
+        for (var d = step; ; d += step)
+        {
+            double x = ap.X + dx * d, z = ap.Z + dz * d;
+            if (x < 0 || z < 0 || x > s.Width || z > s.Depth) break;
+            var (error, away) = (Math.Abs(Link(s, ap, x, z, s.Client.Height).Rssi - rssi), Math.Abs(d - now));
+            if (error < best.Error - 1e-6 || error < best.Error + 1e-6 && away < best.Away) best = (error, away, x, z);
+        }
+        return (best.X, best.Z);
+    }
+
+    /// <summary>Centimetres below a metre, metres from there on.</summary>
+    public static string DistanceText(double metres) => Math.Round(metres * 100) < 100 ? $"{metres * 100:0} cm" : $"{metres:0.0} m";
+
     private static bool Crosses(double ax, double az, double bx, double bz, SimWall w)
     {
         static double Side(double px, double pz, double qx, double qz, double rx, double rz) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);

@@ -55,6 +55,9 @@
           <TextBlock x:Name="Measured" Style="{StaticResource Caption}" />
           <ui:Button x:Name="Calibrate" Content="{DynamicResource S.sim.calibrate}" ToolTip="{DynamicResource S.sim.calibrate.tip}"
                      Click="OnCalibrate" Margin="0,6,0,0" HorizontalAlignment="Stretch" />
+          <ui:ToggleSwitch x:Name="Live" Content="{DynamicResource S.sim.live}" Checked="OnLive" Unchecked="OnLive" Margin="0,10,0,0"
+                           AutomationProperties.Name="{DynamicResource S.sim.live}" />
+          <TextBlock Text="{DynamicResource S.sim.live.desc}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
         </StackPanel>
 
         <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,14" />

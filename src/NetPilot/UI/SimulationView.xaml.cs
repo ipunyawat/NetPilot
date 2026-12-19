@@ -10,7 +10,8 @@ namespace NetPilot.UI;
 
 /// <summary>
 /// The "Simulation" tab: a 3D room where the user places access points, obstacles and the client.
-/// This file holds the side panel and the edits; the camera, mouse and drawing are in SimulationView.Scene.cs.
+/// This file holds the side panel and the edits; the camera, mouse and drawing are in SimulationView.Scene.cs,
+/// following the real signal in SimulationView.Live.cs.
 /// </summary>
 public partial class SimulationView
 {
@@ -46,6 +47,7 @@ public partial class SimulationView
         Legend.Background = new LinearGradientBrush(stops, 0);
         // The 3D content is only built while the tab is on screen.
         IsVisibleChanged += (_, _) => Refresh();
+        _glide.Tick += (_, _) => OnGlide();
     }
 
     public void Load(SimScene? scene)
@@ -63,9 +65,10 @@ public partial class SimulationView
             "6 GHz" => SimBand.Ghz6,
             _ => SimBand.Ghz5
         });
-        if (Equals(now, _measured)) return;
+        var same = Equals(now, _measured);
         _measured = now;
-        if (IsVisible) ShowPanel();
+        if (!same && IsVisible) ShowPanel();
+        if (LiveOn) Track(); // also when unchanged: the smoothed value is still catching up
     }
 
     public void Refresh()
@@ -182,7 +185,7 @@ public partial class SimulationView
         double? best = links.Count > 0 ? links.Max(l => l.Rssi) : null;
         Result.Text = best is { } r ? $"{r:0} dBm" : "–";
         Links.Text = best is not { } b ? L.T("sim.noAp") : Grade(b) + "\n" + string.Join("\n", links.Select((l, i) =>
-            $"AP {i + 1}: {l.Rssi:0} dBm · {l.Distance:0.0} m" + (l.Crossed > 0 ? " · " + L.F("sim.through", l.Crossed, l.ObstacleDb) : "")));
+            $"AP {i + 1}: {l.Rssi:0} dBm · {SignalSim.DistanceText(l.Distance)}" + (l.Crossed > 0 ? " · " + L.F("sim.through", l.Crossed, l.ObstacleDb) : "")));
 
         MeasuredPanel.Visibility = _measured is null ? Visibility.Collapsed : Visibility.Visible;
         if (_measured is var (name, rssi, band)) Measured.Text = L.F("sim.measured", name, rssi, BandText(band));
@@ -213,7 +216,7 @@ public partial class SimulationView
             slider.Minimum = min;
             slider.TickFrequency = slider.SmallChange = slider.LargeChange = step;
             slider.Value = v;
-            value.Text = prop == Prop.Power ? $"{v:0} dBm" : $"{v:0.0} m";
+            value.Text = prop == Prop.Power ? $"{v:0} dBm" : SignalSim.DistanceText(v);
         }
         Delete.Visibility = _selected.Kind is Kind.Ap or Kind.Box or Kind.Wall ? Visibility.Visible : Visibility.Collapsed;
 
@@ -279,6 +282,7 @@ public partial class SimulationView
         _selected = default;
         _changeKey = null;
         _scene = previous;
+        _reanchor = true;
         Refresh();
         SceneChanged?.Invoke(_scene);
     }
@@ -292,15 +296,25 @@ public partial class SimulationView
     private void OnDrawWall(object sender, RoutedEventArgs e) { if (!_syncing) ShowPanel(); }
 
     /// <summary>Sets the power of the AP the client hears best so that the estimate equals the real signal.</summary>
-    private void OnCalibrate(object sender, RoutedEventArgs e)
+    private void OnCalibrate(object sender, RoutedEventArgs e) => MatchReal();
+
+    private void MatchReal()
     {
         if (_measured is not var (_, rssi, band) || _scene.Aps.Count == 0) return;
-        var scene = _scene with { Band = band };
-        var links = scene.Aps.Select(ap => SignalSim.Link(scene, ap, scene.Client.X, scene.Client.Z, scene.Client.Height).Rssi).ToList();
-        var i = links.IndexOf(links.Max());
-        var power = Math.Round(scene.Aps[i].PowerDbm + rssi - links[i]);
-        ChangeOnce(scene with { Aps = Replace(scene.Aps, i, scene.Aps[i] with { PowerDbm = power }) }, _selected);
+        ChangeOnce(Matched(_scene with { Band = band }, rssi, out var power), _selected);
         // Outside what a real AP can radiate, the layout itself must be off.
         if (power is < 0 or > 36) Measured.Text += "\n" + L.T("sim.calibrate.off");
     }
+
+    private static SimScene Matched(SimScene scene, double rssi, out double power)
+    {
+        var i = StrongestAp(scene);
+        var ap = scene.Aps[i];
+        power = Math.Round(ap.PowerDbm + rssi - SignalSim.Link(scene, ap, scene.Client.X, scene.Client.Z, scene.Client.Height).Rssi);
+        return scene with { Aps = Replace(scene.Aps, i, ap with { PowerDbm = power }) };
+    }
+
+    /// <summary>Index of the AP the client hears best. Needs at least one.</summary>
+    private static int StrongestAp(SimScene s) => Enumerable.Range(0, s.Aps.Count)
+        .MaxBy(i => SignalSim.Link(s, s.Aps[i], s.Client.X, s.Client.Z, s.Client.Height).Rssi);
 }
