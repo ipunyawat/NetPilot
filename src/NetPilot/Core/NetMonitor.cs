@@ -39,7 +39,19 @@ public sealed class NetMonitor : IDisposable
     private volatile bool _speedTesting;
     /// <summary>While set, pings pause: a saturated link looks slow and lossy, and Auto mode must not switch
     /// because of the test itself. A dropped link is still noticed.</summary>
-    public bool SpeedTesting { get => _speedTesting; set => _speedTesting = value; }
+    public bool SpeedTesting
+    {
+        get => _speedTesting;
+        set
+        {
+            // The line stays congested for a few seconds after the last byte; pings right then still fail.
+            if (_speedTesting && !value) Volatile.Write(ref _settledAt, Environment.TickCount64 + SettleMs);
+            _speedTesting = value;
+        }
+    }
+    private const int SettleMs = 10_000;
+    private long _settledAt;
+    public bool PingsPaused => _speedTesting || Environment.TickCount64 < Volatile.Read(ref _settledAt);
 
     public event Action<Snapshot>? Updated;
     public event Action<AdapterInfo?, AdapterInfo, SwitchReason>? AutoSwitched;
@@ -182,11 +194,12 @@ public sealed class NetMonitor : IDisposable
         var (active, tunnel) = FindActive(adapters);
 
         var auto = _settings.Mode == SelectionMode.Auto;
+        var paused = PingsPaused;
         var current = auto ? _autoTarget ?? active : active;
-        var toPing = adapters.Where(a => !_speedTesting && a.IsPhysical && a.Online && (_uiVisible || auto)).ToList();
+        var toPing = adapters.Where(a => !paused && a.IsPhysical && a.Online && (_uiVisible || auto)).ToList();
         await Task.WhenAll(toPing.Select(a => Ping(a, confirmFailure: auto && a.Id == current)));
         // Old results would pass for current ones, so they go as soon as an adapter is no longer pinged.
-        foreach (var gone in _pings.Keys.Except((_speedTesting ? adapters.Where(a => a.Online) : toPing).Select(a => a.Id)).ToList()) _pings.Remove(gone);
+        foreach (var gone in _pings.Keys.Except((paused ? adapters.Where(a => a.Online) : toPing).Select(a => a.Id)).ToList()) _pings.Remove(gone);
 
         adapters = [.. adapters.Select(a => WithStats(a, now))];
 

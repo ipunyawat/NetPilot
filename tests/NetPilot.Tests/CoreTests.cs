@@ -264,6 +264,18 @@ public class MiscTests
         Assert.Equal(3600, Seconds(new(TimeSpan.FromDays(1))));
     }
 
+    [Fact]
+    public void Pings_stay_paused_while_the_line_settles_after_a_speed_test()
+    {
+        var m = new NetMonitor(new Settings());
+        m.SpeedTesting = false;
+        Assert.False(m.PingsPaused); // no test has run
+        m.SpeedTesting = true;
+        Assert.True(m.PingsPaused);
+        m.SpeedTesting = false;
+        Assert.True(m.PingsPaused);
+    }
+
     [Theory]
     //          auto   window battery screen off
     [InlineData(true, false, false, false, 15)]
