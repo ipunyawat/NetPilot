@@ -82,7 +82,8 @@ public partial class MainWindow
             CompareReason.Text = string.Join(" · ", new[]
             {
                 reasons.Count > 0 ? L.F("cmp.because", string.Join(", ", reasons)) : "",
-                failed is var (which, why) ? $"{which.Name}: {L.T(why.RateLimited ? "speedtest.Limited" : "speedtest.Failed")}"
+                failed is var (which, why) ? $"{which.Name}: {(why.RetryAt is { } at ? AdapterViewModel.LimitedText(at) : L.T("speedtest.Failed"))}"
+                    : speedA is { Phase: SpeedPhase.Done } && speedB is { Phase: SpeedPhase.Done } && speedA.Server != speedB.Server ? L.T("cmp.servers")
                     : result.Preliminary ? L.T("cmp.preliminary") : ""
             }.Where(x => x.Length > 0));
         }
@@ -90,7 +91,7 @@ public partial class MainWindow
         CompareUse.Content = winner is null ? "" : L.F("use.named", winner.Name);
         CompareUse.Visibility = winner is { Online: true, IsActive: false } && running is null ? Visibility.Visible : Visibility.Collapsed;
         CompareTest.Content = L.T(_speedCancel is null ? "cmp.test" : "speedtest.stop");
-        CompareTest.IsEnabled = _speedCancel is not null || (a.Online && b.Online);
+        CompareTest.IsEnabled = _speedCancel is not null || (a.Online && b.Online && SpeedTest.BlockedUntil is null);
     }
 
     private static string Format(CompareMetric metric, double? value) => value is not { } v ? "–" : metric switch
@@ -105,7 +106,8 @@ public partial class MainWindow
     private async void OnCompareTest(object sender, RoutedEventArgs e)
     {
         if (_speedCancel is { } running) { running.Cancel(); return; }
-        if (_compareA is { } a && _compareB is { } b && await RunSpeedTest(a)) await RunSpeedTest(b);
+        if (_compareA is { } a && _compareB is { } b && await RunSpeedTest(a))
+            await RunSpeedTest(b, _monitor.SpeedResults.GetValueOrDefault(a)?.Server);
     }
 
     private void OnCompareUse(object sender, RoutedEventArgs e)

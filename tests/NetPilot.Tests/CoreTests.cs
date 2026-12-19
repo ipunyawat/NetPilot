@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using NetPilot.Core;
 using Xunit;
 
@@ -88,6 +89,18 @@ public class ComparerTests
     private static SpeedState Speed(double down, double up) => new() { Phase = SpeedPhase.Done, DownMbps = down, UpMbps = up };
 
     [Fact]
+    public void Speeds_from_different_servers_are_not_compared()
+    {
+        SpeedState fast = Speed(900, 900), slow = Speed(50, 50);
+        (fast.Server, slow.Server) = ("Cloudflare", "Apple");
+        var r = AdapterComparer.Compare(Adapter(-60, 20), fast, Adapter(-60, 20), slow);
+        Assert.Equal(0, r.Winner);
+        Assert.True(r.Preliminary);
+        slow.Server = "Cloudflare";
+        Assert.Equal(-1, AdapterComparer.Compare(Adapter(-60, 20), fast, Adapter(-60, 20), slow).Winner);
+    }
+
+    [Fact]
     public void Real_speed_beats_signal_strength()
     {
         AdapterInfo a = Adapter(-50, 20), b = Adapter(-70, 20);
@@ -163,6 +176,18 @@ public class MiscTests
         }
         Assert.Equal(160, m.LiveMbps, 3);
         Assert.Equal(90, m.AverageMbps, 3);
+    }
+
+    [Fact]
+    public void Retry_delay_follows_the_server_within_limits()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        double Seconds(RetryConditionHeaderValue? h) => SpeedTest.RetryDelay(h, now).TotalSeconds;
+        Assert.Equal(60, Seconds(null));
+        Assert.Equal(90, Seconds(new(TimeSpan.FromSeconds(90))));
+        Assert.Equal(120, Seconds(new(now.AddSeconds(120))));
+        Assert.Equal(5, Seconds(new(now.AddSeconds(-10))));
+        Assert.Equal(3600, Seconds(new(TimeSpan.FromDays(1))));
     }
 
     [Fact]

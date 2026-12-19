@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 
 namespace NetPilot.Core;
@@ -18,8 +19,10 @@ public sealed class SpeedState
     public IReadOnlyList<double> Points { get; set; } = [];
     public long BytesUsed { get; set; }
     public DateTime FinishedAt { get; set; }
-    /// <summary>The server refused because of too many recent tests.</summary>
-    public bool RateLimited { get; set; }
+    /// <summary>Every server refused because of too many recent tests; set to when to try again.</summary>
+    public DateTime? RetryAt { get; set; }
+    /// <summary>Name of the server measured against. Results from different servers are not comparable.</summary>
+    public string? Server { get; set; }
     public bool Running => Phase is SpeedPhase.Connecting or SpeedPhase.Download or SpeedPhase.Upload;
 }
 
@@ -43,27 +46,76 @@ public sealed class SpeedMeter
     }
 }
 
+public sealed record SpeedServer(string Name, string DownloadUrl, string UploadUrl);
+
+/// <summary>The server answered 429.</summary>
+public sealed class RateLimitedException(DateTime retryAt) : Exception($"Rate limited until {retryAt:HH:mm:ss}")
+{
+    public DateTime RetryAt { get; } = retryAt;
+}
+
 /// <summary>
-/// Download then upload against Cloudflare's public speed test servers, over parallel connections tied to one
-/// adapter. Binding the source address is not enough for TCP: network filter software can re-send the data packets
+/// Download then upload against a public speed test server, over parallel connections tied to one adapter.
+/// A server that answers 429 is left alone until its Retry-After has passed, and the next one is used instead. Binding the source address is not enough for TCP: network filter software can re-send the data packets
 /// along the default route with another source address, which stalls the connection. IP_UNICAST_IF prevents that.
 /// </summary>
 public static class SpeedTest
 {
-    private const string Host = "https://speed.cloudflare.com";
+    // Few, large requests: servers count them. Cloudflare answers 403 from 100 MB.
+    private const int Streams = 4, RequestBytes = 90_000_000;
+    /// <summary>In order of preference.</summary>
+    public static readonly IReadOnlyList<SpeedServer> Servers =
+    [
+        new("Cloudflare", $"https://speed.cloudflare.com/__down?bytes={RequestBytes}", "https://speed.cloudflare.com/__up"),
+        new("Apple", "https://mensura.cdn-apple.com/api/v1/gm/large", "https://mensura.cdn-apple.com/api/v1/gm/slurp")
+    ];
+    /// <summary>When each refusing server may be asked again. Only touched on the UI thread.</summary>
+    private static readonly Dictionary<SpeedServer, DateTime> Cooldown = [];
     private const SocketOptionName IP_UNICAST_IF = (SocketOptionName)31;
-    private const int Streams = 6, RequestBytes = 25_000_000;
-    private static readonly TimeSpan PhaseLength = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PhaseLength = TimeSpan.FromSeconds(7);
+
+    /// <summary>Set while every server is refusing.</summary>
+    public static DateTime? BlockedUntil =>
+        Servers.Min(s => Cooldown.GetValueOrDefault(s)) is var until && until > DateTime.Now ? until : null;
+
+    /// <summary>How long to stay away after a 429. Kept within reason whatever the server says.</summary>
+    public static TimeSpan RetryDelay(RetryConditionHeaderValue? header, DateTimeOffset now)
+    {
+        var delay = header?.Delta ?? header?.Date - now ?? TimeSpan.FromSeconds(60);
+        return TimeSpan.FromSeconds(Math.Clamp(delay.TotalSeconds, 5, 3600));
+    }
 
     /// <summary>Call on the UI thread: <paramref name="state"/> is updated and <paramref name="changed"/> raised there.</summary>
-    public static async Task Run(IPAddress source, uint interfaceIndex, SpeedState state, Action changed, CancellationToken ct)
+    /// <param name="prefer">Name of the server to try first, so two adapters can be measured against the same one.</param>
+    /// <exception cref="RateLimitedException">Every server is refusing.</exception>
+    public static async Task Run(IPAddress source, uint interfaceIndex, SpeedState state, Action changed, string? prefer, CancellationToken ct)
     {
         using var http = CreateClient(source, interfaceIndex);
-        state.DownMbps = await Measure(SpeedPhase.Download, (add, t) => Download(http, add, t), v => state.DownMbps = v, state, changed, ct);
-        state.UpMbps = await Measure(SpeedPhase.Upload, (add, t) => Upload(http, add, t), v => state.UpMbps = v, state, changed, ct);
-        state.Phase = SpeedPhase.Done;
-        state.FinishedAt = DateTime.Now;
-        changed();
+        foreach (var server in Servers.OrderByDescending(s => s.Name == prefer))
+        {
+            if (Cooldown.GetValueOrDefault(server) > DateTime.Now) continue;
+            // Both directions start over on the next server: one result never mixes two servers.
+            state.Server = server.Name;
+            state.Phase = SpeedPhase.Connecting;
+            state.DownMbps = state.UpMbps = null;
+            state.Points = [];
+            try
+            {
+                state.DownMbps = await Measure(SpeedPhase.Download, (add, t) => Download(http, server, add, t), v => state.DownMbps = v, state, changed, ct);
+                state.UpMbps = await Measure(SpeedPhase.Upload, (add, t) => Upload(http, server, add, t), v => state.UpMbps = v, state, changed, ct);
+            }
+            catch (RateLimitedException e)
+            {
+                Cooldown[server] = e.RetryAt;
+                Log.Info($"Speed test: {server.Name} is rate limiting until {e.RetryAt:HH:mm:ss}");
+                continue;
+            }
+            state.Phase = SpeedPhase.Done;
+            state.FinishedAt = DateTime.Now;
+            changed();
+            return;
+        }
+        throw new RateLimitedException(Servers.Min(s => Cooldown.GetValueOrDefault(s)));
     }
 
     private static HttpClient CreateClient(IPAddress source, uint interfaceIndex) => new(new SocketsHttpHandler
@@ -128,19 +180,26 @@ public static class SpeedTest
         return meter.AverageMbps;
     }
 
-    private static async Task Download(HttpClient http, Action<int> add, CancellationToken ct)
+    private static async Task Download(HttpClient http, SpeedServer server, Action<int> add, CancellationToken ct)
     {
-        using var response = await http.GetAsync($"{Host}/__down?bytes={RequestBytes}", HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
+        using var response = await http.GetAsync(server.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        Check(response);
         await using var body = await response.Content.ReadAsStreamAsync(ct);
         var buffer = new byte[64 * 1024];
         for (int n; (n = await body.ReadAsync(buffer, ct)) > 0;) add(n);
     }
 
-    private static async Task Upload(HttpClient http, Action<int> add, CancellationToken ct)
+    private static async Task Upload(HttpClient http, SpeedServer server, Action<int> add, CancellationToken ct)
     {
         using var content = new CountingContent(add);
-        using var response = await http.PostAsync($"{Host}/__up", content, ct);
+        using var response = await http.PostAsync(server.UploadUrl, content, ct);
+        Check(response);
+    }
+
+    private static void Check(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw new RateLimitedException(DateTime.Now + RetryDelay(response.Headers.RetryAfter, DateTimeOffset.Now));
         response.EnsureSuccessStatusCode();
     }
 

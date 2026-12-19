@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using NetPilot.Core;
 using SelectionMode = NetPilot.Core.SelectionMode;
 using NetPilot.Native;
@@ -75,7 +76,9 @@ public partial class MainWindow
         {
             monitor.Wlan.ScanCompleted -= OnScanCompleted;
             _speedCancel?.Cancel();
+            _countdown.Stop();
         };
+        _countdown.Tick += (_, _) => RefreshSpeed();
     }
 
     private void AddNumber(string key, double min, double max, Func<double> get, Action<Settings, double> set)
@@ -115,10 +118,13 @@ public partial class MainWindow
     }
 
     private CancellationTokenSource? _speedCancel;
+    /// <summary>Runs only while every speed test server is refusing, to count down to the next try.</summary>
+    private readonly DispatcherTimer _countdown = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private void RefreshSpeed()
     {
         foreach (var a in _adapters) a.SetSpeed(_monitor.SpeedResults.GetValueOrDefault(a.Id), _speedCancel is not null);
+        _countdown.IsEnabled = SpeedTest.BlockedUntil is not null && IsLoaded;
         RenderCompare();
     }
 
@@ -129,7 +135,7 @@ public partial class MainWindow
     }
 
     /// <returns>false when the test was cancelled or could not start.</returns>
-    private async Task<bool> RunSpeedTest(Guid id)
+    private async Task<bool> RunSpeedTest(Guid id, string? server = null)
     {
         if (_adapters.FirstOrDefault(a => a.Id == id)?.Info is not { IPv4: { } source } info) return false;
 
@@ -140,8 +146,8 @@ public partial class MainWindow
         RefreshSpeed();
         try
         {
-            await SpeedTest.Run(source, info.Index, state, RefreshSpeed, cancel.Token);
-            Log.Info($"Speed test {info.Name}: down {state.DownMbps:0.0} Mbps, up {state.UpMbps:0.0} Mbps, {state.BytesUsed / 1e6:0} MB used");
+            await SpeedTest.Run(source, info.Index, state, RefreshSpeed, server, cancel.Token);
+            Log.Info($"Speed test {info.Name} ({state.Server}): down {state.DownMbps:0.0} Mbps, up {state.UpMbps:0.0} Mbps, {state.BytesUsed / 1e6:0} MB used");
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -152,7 +158,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             state.Phase = SpeedPhase.Failed;
-            state.RateLimited = ex is System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests };
+            state.RetryAt = (ex as RateLimitedException)?.RetryAt;
             state.DownMbps = state.UpMbps = null;
             state.Points = [];
             Log.Error($"Speed test on {info.Name} failed", ex);

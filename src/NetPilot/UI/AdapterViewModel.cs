@@ -35,7 +35,7 @@ public sealed class AdapterViewModel(AdapterInfo info, bool selected) : INotifyP
     private bool SpeedRunning => _speed is { Running: true };
     public Visibility SpeedVisibility => Show(Info.IsPhysical && (Info.Online || SpeedRunning));
     public Visibility SpeedResultVisibility => Show(_speed is not null);
-    public bool CanTestSpeed => SpeedRunning || !_speedBusy;
+    public bool CanTestSpeed => SpeedRunning || (!_speedBusy && SpeedTest.BlockedUntil is null);
     public string SpeedButton => L.T(SpeedRunning ? "speedtest.stop" : "speedtest.run");
     public string SpeedButtonName => $"{SpeedButton} {Info.Name}";
     public string DownText => Mbps(_speed?.DownMbps);
@@ -44,10 +44,12 @@ public sealed class AdapterViewModel(AdapterInfo info, bool selected) : INotifyP
     public string SpeedStatus => _speed switch
     {
         null => L.T("speedtest.hint"),
-        { Phase: SpeedPhase.Done } s => L.F("speedtest.done", s.FinishedAt.ToString("HH:mm"), s.BytesUsed / 1e6),
-        { RateLimited: true } => L.T("speedtest.Limited"),
+        { Phase: SpeedPhase.Done } s => L.F("speedtest.done", s.FinishedAt.ToString("HH:mm"), s.BytesUsed / 1e6, s.Server),
+        { RetryAt: { } at } => LimitedText(at),
         { } s => L.T("speedtest." + s.Phase)
     };
+    public static string LimitedText(DateTime retryAt) => retryAt - DateTime.Now is { Ticks: > 0 } left
+        ? L.F("speedtest.Limited", $"{(int)left.TotalMinutes}:{left.Seconds:00}") : L.T("speedtest.retry");
     private static string Mbps(double? v) => v switch { null => "–", < 10 => $"{v:0.0}", _ => $"{v:0}" };
 
     public Guid Id => Info.Id;
