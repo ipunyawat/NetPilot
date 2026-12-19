@@ -264,12 +264,29 @@ public class MiscTests
         Assert.Equal(3600, Seconds(new(TimeSpan.FromDays(1))));
     }
 
+    [Theory]
+    //          auto   window battery screen off
+    [InlineData(true, false, false, false, 15)]
+    [InlineData(true, false, true, false, 60)]
+    [InlineData(true, false, false, true, 60)]
+    [InlineData(true, false, true, true, 300)]
+    [InlineData(false, false, false, false, 60)]
+    [InlineData(true, true, true, false, 2)]
+    [InlineData(true, true, true, true, 300)] // a window nobody can see
+    public void Refreshes_are_rare_when_nobody_is_looking(bool auto, bool window, bool battery, bool displayOff, int seconds)
+    {
+        var s = new Settings { Mode = auto ? SelectionMode.Auto : SelectionMode.Manual };
+        Assert.Equal(seconds, NetMonitor.RefreshInterval(s, window, battery, displayOff).TotalSeconds);
+        s.TrayRefreshSeconds = 300; // a slower choice of the user is never shortened
+        if (!window) Assert.Equal(300, NetMonitor.RefreshInterval(s, window, battery, displayOff).TotalSeconds);
+    }
+
     [Fact]
     public void Bad_settings_are_clamped()
     {
         var s = new Settings { Language = "xx", UiRefreshSeconds = 0, PreferredMetric = 60, OtherMetric = 50 };
         s.Normalize();
-        Assert.Equal(("th", 1), (s.Language, s.UiRefreshSeconds));
+        Assert.Equal(("en", 1), (s.Language, s.UiRefreshSeconds));
         Assert.True(s.OtherMetric > s.PreferredMetric);
     }
 }

@@ -24,6 +24,7 @@ public sealed class NetMonitor : IDisposable
     private readonly Dictionary<Guid, List<Sample>> _history = [];
     private HashSet<Guid>? _known;
     private DateTime _lastTick, _quietUntil;
+    private TimeSpan _interval;
     private Guid? _autoTarget;
     private IDisposable? _watch;
     private Task? _loop;
@@ -54,6 +55,7 @@ public sealed class NetMonitor : IDisposable
     {
         _watch = IpHelper.WatchChanges(Signal);
         Wlan.Changed += Wake;
+        Power.WatchDisplay(Wake);
         _loop = Task.Run(Loop);
     }
 
@@ -139,9 +141,19 @@ public sealed class NetMonitor : IDisposable
         }
     }
 
+    /// <summary>Time to the next refresh. Every one wakes the PC and the Wi-Fi radio, so they are rare when nobody is
+    /// looking; a lost link is reported by Windows at once and does not depend on this.</summary>
+    public static TimeSpan RefreshInterval(Settings s, bool uiVisible, bool onBattery, bool displayOff) => TimeSpan.FromSeconds(
+        displayOff ? Math.Max(s.TrayRefreshSeconds, onBattery ? 300 : 60)
+        : uiVisible ? s.UiRefreshSeconds
+        // Outside Auto mode a refresh only updates the tray icon.
+        : onBattery || s.Mode != SelectionMode.Auto ? Math.Max(s.TrayRefreshSeconds, 60)
+        : s.TrayRefreshSeconds);
+
     private async Task WaitForWork(CancellationToken ct)
     {
-        var due = DateTime.UtcNow.AddSeconds(_uiVisible ? _settings.UiRefreshSeconds : _settings.TrayRefreshSeconds);
+        _interval = RefreshInterval(_settings, _uiVisible, Power.OnBattery, Power.DisplayOff);
+        var due = DateTime.UtcNow + _interval;
         while (due - DateTime.UtcNow is { Ticks: > 0 } left)
         {
             if (!await _wake.WaitAsync(left, ct)) return;
@@ -163,7 +175,7 @@ public sealed class NetMonitor : IDisposable
         _topology = Topology();
         var now = DateTime.UtcNow;
         // A long gap means the PC slept: adapters reappearing then are not newly plugged in.
-        if (_lastTick != default && now - _lastTick > TimeSpan.FromSeconds(_settings.TrayRefreshSeconds + 30)) _quietUntil = now.AddSeconds(60);
+        if (_lastTick != default && now - _lastTick > _interval + TimeSpan.FromSeconds(30)) _quietUntil = now.AddSeconds(60);
 
         var adapters = _scanner.Scan();
         DetectArrivals(adapters, now);
@@ -171,9 +183,10 @@ public sealed class NetMonitor : IDisposable
 
         var auto = _settings.Mode == SelectionMode.Auto;
         var current = auto ? _autoTarget ?? active : active;
-        var toPing = adapters.Where(a => !_speedTesting && a.IsPhysical && a.Online && (_uiVisible || auto || a.Id == active)).ToList();
+        var toPing = adapters.Where(a => !_speedTesting && a.IsPhysical && a.Online && (_uiVisible || auto)).ToList();
         await Task.WhenAll(toPing.Select(a => Ping(a, confirmFailure: auto && a.Id == current)));
-        foreach (var gone in _pings.Keys.Except(adapters.Where(a => a.Online).Select(a => a.Id)).ToList()) _pings.Remove(gone);
+        // Old results would pass for current ones, so they go as soon as an adapter is no longer pinged.
+        foreach (var gone in _pings.Keys.Except((_speedTesting ? adapters.Where(a => a.Online) : toPing).Select(a => a.Id)).ToList()) _pings.Remove(gone);
 
         adapters = [.. adapters.Select(a => WithStats(a, now))];
 

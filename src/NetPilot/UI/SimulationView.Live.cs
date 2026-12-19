@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using NetPilot.Core;
+using NetPilot.Native;
 
 namespace NetPilot.UI;
 
@@ -11,7 +12,10 @@ namespace NetPilot.UI;
 public partial class SimulationView
 {
     private const double Smoothing = 0.4; // weight of a new reading; single readings jump by several dB
-    private readonly DispatcherTimer _glide = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    /// <summary>Smaller moves than this many metres are noise, and drawing them would never let the CPU rest.</summary>
+    private const double Worthwhile = 0.15;
+    /// <summary>Drawing in 3D is by far the most expensive thing the app does, hence the low frame rate.</summary>
+    private readonly DispatcherTimer _glide = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private (double X, double Z) _liveTarget;
     private double? _liveRssi;
     private int _liveAp;
@@ -62,15 +66,17 @@ public partial class SimulationView
         }
         _liveRssi = _liveRssi is { } old ? old + (rssi - old) * Smoothing : rssi;
         _liveTarget = SignalSim.Locate(_scene, _scene.Aps[_liveAp], _liveRssi.Value + _liveOffset);
-        _glide.Start();
+        if (Math.Abs(_liveTarget.X - _scene.Client.X) + Math.Abs(_liveTarget.Z - _scene.Client.Z) < Worthwhile) return;
+        if (Power.OnBattery) OnGlide(); // one step instead of an animation
+        else _glide.Start();
     }
 
     private void OnGlide()
     {
         if (_drag != Drag.None || _reanchor) { _glide.Stop(); return; }
         double dx = _liveTarget.X - _scene.Client.X, dz = _liveTarget.Z - _scene.Client.Z;
-        var done = !IsVisible || Math.Abs(dx) + Math.Abs(dz) < 0.02;
-        var step = done ? 1 : 0.2;
+        var done = !IsVisible || Math.Abs(dx) + Math.Abs(dz) < 0.1 || Power.OnBattery;
+        var step = done ? 1 : 0.4;
         _scene = _scene with { Client = _scene.Client with { X = _scene.Client.X + dx * step, Z = _scene.Client.Z + dz * step } };
         if (done) _glide.Stop();
         if (!IsVisible) return;

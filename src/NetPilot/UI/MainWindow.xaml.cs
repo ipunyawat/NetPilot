@@ -236,7 +236,9 @@ public partial class MainWindow
 
     private void OnTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_ready && e.OriginalSource == Tabs && Tabs.SelectedIndex == 1) StartScan();
+        if (!_ready || e.OriginalSource != Tabs) return;
+        if (Tabs.SelectedIndex == 1) StartScan();
+        else RenderCompare();
     }
 
     private void OnNetAdapterChanged(object sender, SelectionChangedEventArgs e)

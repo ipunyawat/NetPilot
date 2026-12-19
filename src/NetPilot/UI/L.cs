@@ -5,7 +5,7 @@ namespace NetPilot.UI;
 /// <summary>Thai/English strings. Also exposed as "S.key" application resources so XAML can use DynamicResource.</summary>
 public static class L
 {
-    private static bool _en;
+    private static bool _en = true;
 
     private static readonly Dictionary<string, (string Th, string En)> Table = new()
     {
@@ -182,7 +182,7 @@ public static class L
 
     public static void Apply(string language)
     {
-        _en = language == "en";
+        _en = language != "th";
         if (Application.Current is not { } app) return;
         foreach (var key in Table.Keys) app.Resources["S." + key] = T(key);
     }

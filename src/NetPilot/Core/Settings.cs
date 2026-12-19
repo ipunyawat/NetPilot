@@ -6,7 +6,7 @@ namespace NetPilot.Core;
 
 public sealed class Settings
 {
-    public string Language { get; set; } = "th";
+    public string Language { get; set; } = "en";
     public int UiRefreshSeconds { get; set; } = 2;
     public int TrayRefreshSeconds { get; set; } = 15;
     public double SwitchThresholdDb { get; set; } = 6;
@@ -51,7 +51,7 @@ public sealed class Settings
 
     public void Normalize()
     {
-        if (Language is not ("th" or "en")) Language = "th";
+        if (Language is not ("th" or "en")) Language = "en";
         UiRefreshSeconds = Math.Clamp(UiRefreshSeconds, 1, 30);
         TrayRefreshSeconds = Math.Clamp(TrayRefreshSeconds, 5, 300);
         SwitchThresholdDb = Math.Clamp(SwitchThresholdDb, 1, 30);

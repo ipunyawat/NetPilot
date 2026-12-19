@@ -48,6 +48,7 @@ public partial class MainWindow
 
     private void RenderCompare()
     {
+        if (Tabs.SelectedIndex != 2) return; // drawn when the tab is opened
         var all = _monitor.Latest?.Adapters;
         var a = all?.FirstOrDefault(x => x.Id == _compareA);
         var b = all?.FirstOrDefault(x => x.Id == _compareB);

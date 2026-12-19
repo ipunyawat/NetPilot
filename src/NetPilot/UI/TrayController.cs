@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using H.NotifyIcon;
 using H.NotifyIcon.Core;
 using NetPilot.Core;
+using NetPilot.Native;
 using SelectionMode = NetPilot.Core.SelectionMode;
 
 namespace NetPilot.UI;
@@ -41,6 +42,7 @@ public sealed class TrayController : IDisposable
         _trim = new() { Interval = TimeSpan.FromSeconds(5) };
         _trim.Tick += (_, _) => { _trim.Stop(); ReleaseMemory(); };
         _trim.Start();
+        Power.SetEfficient(true);
 
         monitor.Updated += s => _icon.Dispatcher.BeginInvoke(() => OnUpdated(s));
         monitor.AutoSwitched += (from, to, why) => _icon.Dispatcher.BeginInvoke(() =>
@@ -59,7 +61,7 @@ public sealed class TrayController : IDisposable
         }.Where(x => x.Length > 0));
         _icon.ToolTipText = tip.Length > 120 ? tip[..120] : tip;
         _flyout?.Render(s);
-        _main?.Render(s);
+        if (_main is { WindowState: not WindowState.Minimized }) _main.Render(s);
     }
 
     private void FillMenu(ContextMenu menu)
@@ -129,6 +131,7 @@ public sealed class TrayController : IDisposable
     private void WindowsChanged()
     {
         var visible = _flyout is not null || _main is { WindowState: not WindowState.Minimized };
+        Power.SetEfficient(!visible);
         _monitor.UiVisible = visible;
         _trim.Stop();
         if (!visible) _trim.Start();
