@@ -1,8 +1,60 @@
 using System.Net.Http.Headers;
+using System.Text.Json;
 using NetPilot.Core;
 using Xunit;
 
 namespace NetPilot.Tests;
+
+public class SignalSimTests
+{
+    private static readonly SimAp Ap = new(0, 2, 1, 20);
+    private static readonly SimScene Empty = new() { Aps = [Ap] };
+    private static SimLink At(SimScene s, double x, double z = 2, double height = 1) => SignalSim.Link(s, Ap, x, z, height);
+
+    [Fact]
+    public void Free_space_matches_the_textbook()
+    {
+        Assert.Equal(20 - 47.26, At(Empty, 1).Rssi, 1); // 5.5 GHz at 1 m
+        Assert.Equal(6.02, At(Empty, 2).Rssi - At(Empty, 4).Rssi, 2); // twice as far
+        Assert.True(At(Empty with { Band = SimBand.Ghz24 }, 4).Rssi > At(Empty, 4).Rssi);
+    }
+
+    [Fact]
+    public void Only_walls_in_between_cost_signal()
+    {
+        var s = Empty with { Walls = [new(3, 0, 3, 8, SimMaterial.Concrete), new(6, 0, 6, 1, SimMaterial.Metal)] };
+        Assert.Equal(0, At(s, 2).Crossed);
+        var far = At(s, 8);
+        Assert.Equal((1, SignalSim.LossDb(SimMaterial.Concrete, SimBand.Ghz5)), (far.Crossed, far.ObstacleDb));
+        Assert.Equal(far.ObstacleDb, At(Empty, 8).Rssi - far.Rssi, 6);
+    }
+
+    [Fact]
+    public void Signal_passes_over_low_furniture()
+    {
+        SimScene With(double height) => Empty with { Boxes = [new(3, 2, 1, 1, height, SimMaterial.Wood)] };
+        Assert.Equal(0, At(With(0.8), 6).Crossed);
+        Assert.Equal(1, At(With(1.8), 6).Crossed);
+        Assert.Equal(0, At(With(1.8), 2).Crossed); // stops before it
+    }
+
+    [Fact]
+    public void Broken_scene_is_repaired_and_survives_saving()
+    {
+        var s = new SimScene
+        {
+            Width = double.NaN, Depth = 5, Aps = [new(99, -1, 1, 500), null!], Walls = [new(1, 1, 1, 1, default)], Boxes = null!, Client = null!
+        }.Normalize();
+        Assert.Equal((SimScene.MinRoom, 0, 0), (s.Width, s.Walls.Count, s.Boxes.Count));
+        Assert.Equal([new SimAp(3, 0, 1, 36)], s.Aps);
+        Assert.NotNull(s.Client);
+
+        var json = JsonSerializer.Serialize(SimScene.Example);
+        var back = JsonSerializer.Deserialize<SimScene>(json)!;
+        Assert.Equal(json, JsonSerializer.Serialize(back));
+        Assert.Equal(SimScene.Example.Walls, back.Walls);
+    }
+}
 
 public class AutoSelectorTests
 {

@@ -19,6 +19,9 @@ public sealed class Settings
     /// <summary>Adapters whose metric NetPilot changed, so an unplugged one can still be restored later.</summary>
     public HashSet<Guid> TouchedAdapters { get; set; } = [];
 
+    /// <summary>Room drawn in the Simulation tab; null = never changed from the example.</summary>
+    public SimScene? Simulation { get; set; }
+
     private static string ExeFolder => Path.GetDirectoryName(Environment.ProcessPath)!;
     /// <summary>A portable.txt next to the exe keeps settings and logs beside it instead of in the user profile.</summary>
     [JsonIgnore]
@@ -56,6 +59,7 @@ public sealed class Settings
         PreferredMetric = Math.Clamp(PreferredMetric, 1, 1000);
         OtherMetric = Math.Clamp(OtherMetric, PreferredMetric + 1, 9000);
         TouchedAdapters ??= [];
+        Simulation = Simulation?.Normalize();
     }
 
     private static readonly object Gate = new();

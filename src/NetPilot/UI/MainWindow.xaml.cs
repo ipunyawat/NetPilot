@@ -77,7 +77,16 @@ public partial class MainWindow
             monitor.Wlan.ScanCompleted -= OnScanCompleted;
             _speedCancel?.Cancel();
             _countdown.Stop();
+            SaveScene();
         };
+        Simulation.Load(settings.Simulation);
+        Simulation.SceneChanged += scene =>
+        {
+            _unsavedScene = scene;
+            _sceneSave.Stop();
+            _sceneSave.Start();
+        };
+        _sceneSave.Tick += (_, _) => SaveScene();
         _countdown.Tick += (_, _) => RefreshSpeed();
     }
 
@@ -115,6 +124,20 @@ public partial class MainWindow
         if (!wifi.SequenceEqual(_wifi)) SetWifiAdapters(wifi);
         SetComparable([.. s.Adapters.Where(a => a.IsPhysical).Select(a => new AdapterChoice(a.Id, a.Name))]);
         RenderCompare();
+        var real = s.Adapters.Where(a => a.IsPhysical && a.Wifi is not null).OrderByDescending(a => a.IsActive).FirstOrDefault();
+        Simulation.SetMeasured(real?.Name ?? "", real?.Wifi);
+    }
+
+    /// <summary>Dragging changes the scene many times a second; it is written once things have settled.</summary>
+    private readonly DispatcherTimer _sceneSave = new() { Interval = TimeSpan.FromSeconds(1) };
+    private SimScene? _unsavedScene;
+
+    private void SaveScene()
+    {
+        _sceneSave.Stop();
+        if (_unsavedScene is not { } scene) return;
+        _unsavedScene = null;
+        _monitor.UpdateSettings(s => s.Simulation = scene);
     }
 
     private CancellationTokenSource? _speedCancel;
@@ -404,6 +427,7 @@ public partial class MainWindow
         L.Apply(lang);
         _monitor.UpdateSettings(s => s.Language = lang);
         if (_monitor.Latest is { } snapshot) Render(snapshot);
+        Simulation.Refresh();
     }
 
     private void OnOpenLogs(object sender, RoutedEventArgs e)

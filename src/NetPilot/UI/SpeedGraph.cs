@@ -3,10 +3,10 @@ using System.Windows.Media;
 
 namespace NetPilot.UI;
 
-/// <summary>Live speed curve of the running phase, scaled to its own peak; the x axis is the full 10 seconds.</summary>
+/// <summary>Live speed curve of the running phase, scaled to its own peak; the x axis is the full length of a phase.</summary>
 public sealed class SpeedGraph : FrameworkElement
 {
-    private const int FullLength = 50; // 10 s at one point per 200 ms
+    private const int FullLength = 35; // 7 s at one point per 200 ms
 
     public static readonly DependencyProperty PointsProperty = DependencyProperty.Register(nameof(Points),
         typeof(IReadOnlyList<double>), typeof(SpeedGraph), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));

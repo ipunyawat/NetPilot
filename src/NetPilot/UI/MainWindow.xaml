@@ -252,6 +252,10 @@
         </ScrollViewer>
       </TabItem>
 
+      <TabItem Header="{DynamicResource S.tab.simulation}">
+        <local:SimulationView x:Name="Simulation" />
+      </TabItem>
+
       <TabItem Header="{DynamicResource S.tab.settings}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12,16,12,0">
