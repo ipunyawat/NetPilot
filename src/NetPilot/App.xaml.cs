@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using NetPilot.Core;
@@ -9,6 +9,7 @@ namespace NetPilot;
 
 public partial class App : Application
 {
+    public bool ShowWindowAtStart { get; init; }
     private Settings _settings = null!;
     private NetMonitor _monitor = null!;
     private TrayController _tray = null!;
@@ -27,6 +28,7 @@ public partial class App : Application
         _monitor = new NetMonitor(_settings);
         _tray = new TrayController(_monitor, _settings);
         _monitor.Start();
+        if (ShowWindowAtStart) _tray.ShowMainWindow();
 
         Program.Listen(Program.ShowEvent, () => Dispatcher.BeginInvoke(_tray.ShowMainWindow));
         Program.Listen(Program.ExitEvent, () => Dispatcher.BeginInvoke(() => Shutdown()));

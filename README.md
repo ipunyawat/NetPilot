@@ -4,6 +4,21 @@
 
 NetPilot เปลี่ยนแค่ **interface metric** (IPv4 + IPv6) ไม่ disable adapter ใดเลย ตัวที่ไม่ได้เลือกยังต่ออยู่เป็นตัวสำรอง
 
+## ดาวน์โหลดและติดตั้ง
+
+เลือกไฟล์จากหน้า [Releases](../../releases)
+
+| ไฟล์ | เหมาะกับ |
+|---|---|
+| `NetPilot-x.y.z-Setup.exe` | ใช้ประจำ ติดตั้งลง Program Files เปิดพร้อม Windows ได้ ถอนได้จาก Settings ไม่ต้องลง .NET |
+| `NetPilot-x.y.z-Portable.zip` | ไม่ติดตั้ง แตก zip แล้วเปิด `NetPilot.exe` ไม่ต้องลง .NET |
+| `NetPilot-x.y.z-Portable-Small.zip` | เหมือนข้างบนแต่ไฟล์เล็ก ต้องมี .NET 8 Desktop Runtime |
+
+- **อัปเดต**: เปิด Setup รุ่นใหม่ทับได้เลย การตั้งค่าเดิมยังอยู่
+- **ติดตั้งแบบไม่ถาม**: `NetPilot-x.y.z-Setup.exe --install --quiet` (เพิ่ม `--startup` เพื่อเปิดพร้อม Windows)
+- **Portable** เก็บการตั้งค่าและ log ในโฟลเดอร์ `data` ข้างโปรแกรม ก่อนลบโฟลเดอร์ทิ้ง ให้กด "คืนค่าเดิม" แล้วออกจากโปรแกรม
+- ไฟล์ยังไม่ได้เซ็นดิจิทัล Windows SmartScreen อาจเตือนตอนเปิดครั้งแรก ตรวจไฟล์ได้จาก `SHA256SUMS.txt`
+
 ## Build
 
 ต้องมี .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8`
@@ -12,6 +27,7 @@ NetPilot เปลี่ยนแค่ **interface metric** (IPv4 + IPv6) ไ�
 .\build.ps1                  # รัน test แล้วได้ dist\NetPilot.exe (~9 MB ต้องมี .NET 8 Desktop Runtime)
 .\build.ps1 -SelfContained   # รวม runtime ในไฟล์ ใช้กับเครื่องที่ไม่มี .NET ได้ (ไฟล์ใหญ่ขึ้นมาก)
 .\build.ps1 -SkipTests
+.\release.ps1                # สร้างไฟล์สำหรับ Releases ทั้งหมดใน release\
 ```
 
 ถ้า PowerShell ไม่ยอมรันสคริปต์: `powershell -ExecutionPolicy Bypass -File .\build.ps1`

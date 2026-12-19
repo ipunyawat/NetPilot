@@ -76,8 +76,11 @@ public sealed class TrayController : IDisposable
         var auto = _settings.Mode == SelectionMode.Auto;
         Add("auto", () => _monitor.SetAuto(!auto), auto);
         Add("menu.reset", ResetMetrics);
-        var startup = Deployment.StartupEnabled;
-        Add("set.startup", () => SetStartup(!startup), startup);
+        if (!Settings.Portable)
+        {
+            var startup = Deployment.StartupEnabled;
+            Add("set.startup", () => SetStartup(!startup), startup);
+        }
         menu.Items.Add(new Separator());
         Add("menu.exit", () => Application.Current.Shutdown());
     }

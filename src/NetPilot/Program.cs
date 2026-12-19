@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using NetPilot.Core;
 using NetPilot.UI;
@@ -6,7 +8,10 @@ namespace NetPilot;
 
 /// <summary>
 /// NetPilot.exe              run in the tray (a second start opens the window of the first)
-/// NetPilot.exe --reset      restore automatic metrics and exit
+/// NetPilot.exe --install    install to Program Files (--quiet: no prompts; --startup: also start with Windows).
+///                           An exe with "Setup" in its name does this when started without arguments.
+/// NetPilot.exe --show       run in the tray and open the window
+/// NetPilot.exe --reset     restore automatic metrics and exit
 /// NetPilot.exe --uninstall  restore metrics, remove the task, shortcut and program files
 ///                           (--quiet: no prompts, keeps settings and logs)
 /// </summary>
@@ -22,6 +27,9 @@ public static class Program
         using var mutex = new Mutex(false, MutexName);
 
         if (args.Contains("--uninstall")) return Uninstall(mutex, args.Contains("--quiet"));
+        var isSetup = Path.GetFileName(Environment.ProcessPath)!.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+        if (args.Contains("--install") || isSetup && args.Length == 0)
+            return Install(mutex, args.Contains("--quiet"), args.Contains("--startup"));
 
         var first = Acquire(mutex, TimeSpan.Zero);
         try
@@ -38,11 +46,47 @@ public static class Program
             }
             if (!first) { Signal(ShowEvent); return 0; }
 
-            var app = new App();
+            var app = new App { ShowWindowAtStart = args.Contains("--show") };
             app.InitializeComponent();
             return app.Run();
         }
         finally { if (first) mutex.ReleaseMutex(); }
+    }
+
+    private static int Install(Mutex mutex, bool quiet, bool startup)
+    {
+        L.Apply(Settings.Load().Language);
+        // An upgrade keeps the current Start with Windows choice; a first install asks.
+        var upgrade = File.Exists(Deployment.InstalledExe);
+        startup |= upgrade && Deployment.StartupEnabled;
+        if (!quiet)
+        {
+            var version = typeof(Program).Assembly.GetName().Version!.ToString(3);
+            var answer = upgrade
+                ? MessageBox.Show(L.F("in.upgrade", version), L.T("in.title"), MessageBoxButton.OKCancel, MessageBoxImage.Question)
+                : MessageBox.Show(L.F("in.ask", version), L.T("in.title"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) return 2;
+            startup |= answer == MessageBoxResult.Yes;
+        }
+        Signal(ExitEvent);
+        var ok = Acquire(mutex, TimeSpan.FromSeconds(15));
+        if (ok)
+        {
+            try
+            {
+                if (startup) ok = Deployment.SetStartup(true);
+                else Deployment.Install();
+            }
+            catch (Exception e) { Log.Error("Install failed", e); ok = false; }
+            finally { mutex.ReleaseMutex(); }
+        }
+        if (!ok)
+        {
+            if (!quiet) MessageBox.Show(L.F("in.failed", Log.Folder), L.T("in.title"), MessageBoxButton.OK, MessageBoxImage.Error);
+            return 1;
+        }
+        if (!quiet) Process.Start(Deployment.InstalledExe, "--show");
+        return 0;
     }
 
     private static int Uninstall(Mutex mutex, bool quiet)

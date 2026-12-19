@@ -19,8 +19,13 @@ public sealed class Settings
     /// <summary>Adapters whose metric NetPilot changed, so an unplugged one can still be restored later.</summary>
     public HashSet<Guid> TouchedAdapters { get; set; } = [];
 
+    private static string ExeFolder => Path.GetDirectoryName(Environment.ProcessPath)!;
+    /// <summary>A portable.txt next to the exe keeps settings and logs beside it instead of in the user profile.</summary>
     [JsonIgnore]
-    public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetPilot");
+    public static bool Portable { get; } = File.Exists(Path.Combine(ExeFolder, "portable.txt"));
+    [JsonIgnore]
+    public static string Folder { get; } = Portable ? Path.Combine(ExeFolder, "data")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetPilot");
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static Settings Load()

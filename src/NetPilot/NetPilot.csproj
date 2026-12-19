@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -16,6 +16,9 @@
     <AssemblyTitle>NetPilot</AssemblyTitle>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>
+    <!-- Keep the builder's local folder names out of published files -->
+    <PathMap>$(MSBuildProjectDirectory)=/NetPilot</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
     <!-- Small background footprint -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <RollForward>Major</RollForward>

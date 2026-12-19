@@ -62,7 +62,12 @@ public partial class MainWindow
         AddNumber("set.hold", 0, 300, () => settings.SwitchHoldSeconds, (s, v) => s.SwitchHoldSeconds = (int)v);
         AddNumber("set.low", 1, 1000, () => settings.PreferredMetric, (s, v) => s.PreferredMetric = (uint)v);
         AddNumber("set.high", 2, 9000, () => settings.OtherMetric, (s, v) => s.OtherMetric = (uint)v);
-        RefreshStartup();
+        if (Settings.Portable)
+        {
+            Startup.IsEnabled = false;
+            StartupInfo.SetResourceReference(TextBlock.TextProperty, "S.set.startup.portable");
+        }
+        else RefreshStartup();
         _ready = true;
 
         monitor.Wlan.ScanCompleted += OnScanCompleted;

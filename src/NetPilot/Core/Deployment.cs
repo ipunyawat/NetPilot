@@ -64,7 +64,7 @@ public static class Deployment
         if (!string.Equals(self, InstalledExe, StringComparison.OrdinalIgnoreCase))
         {
             Directory.CreateDirectory(InstallFolder);
-            File.Copy(self, InstalledExe, true);
+            CopyWithRetry(self);
         }
         using (var k = Registry.LocalMachine.CreateSubKey(UninstallKey))
         {
@@ -83,6 +83,16 @@ public static class Deployment
         link.TargetPath = InstalledExe;
         link.Save();
         Log.Info("Installed to " + InstallFolder);
+    }
+
+    /// <summary>When upgrading, the old process can hold its exe for a moment after it has signalled its exit.</summary>
+    private static void CopyWithRetry(string source)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { File.Copy(source, InstalledExe, true); return; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(250); }
+        }
     }
 
     /// <summary>Restores automatic metrics first, then removes everything NetPilot created on the machine.</summary>

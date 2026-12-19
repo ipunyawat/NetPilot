@@ -266,7 +266,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="200" /></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,16,0">
                 <TextBlock Text="{DynamicResource S.set.startup}" />
-                <TextBlock Text="{DynamicResource S.set.startup.desc}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                <TextBlock x:Name="StartupInfo" Text="{DynamicResource S.set.startup.desc}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
               </StackPanel>
               <ui:ToggleSwitch x:Name="Startup" Grid.Column="1" Checked="OnStartup" Unchecked="OnStartup" AutomationProperties.Name="{DynamicResource S.set.startup}" />
             </Grid>
