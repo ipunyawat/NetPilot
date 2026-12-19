@@ -46,6 +46,10 @@ NetPilot เปลี่ยนแค่ **interface metric** (IPv4 + IPv6) ไ�
 | คลิกขวา | เปิดหน้าหลัก, Auto mode, คืนค่า metric, เปิดพร้อม Windows, ออก |
 | เปิด exe ซ้ำ | เรียกหน้าหลักของตัวที่รันอยู่ |
 
+ไอคอน tray เป็นลูกศรสีฟ้า แถบด้านล่าง 4 ขีดบอกความแรงสัญญาณ Wi-Fi (มีขีดเล็กมุมขวาบนถ้าเป็น USB) เส้นทึบคือ LAN ส่วนสีเทากับกากบาทแดงคือไม่ได้เชื่อมต่อ
+
+<img src="docs/images/tray.png" alt="ไอคอน tray: Wi-Fi 4 ถึง 1 ขีด, Wi-Fi USB, LAN, ไม่ได้เชื่อมต่อ" width="448">
+
 ครั้งแรก NetPilot จะยังไม่แตะ metric จนกว่าจะเลือก adapter หรือเปิด Auto mode
 
 <img src="docs/images/flyout.png" alt="flyout จากไอคอน tray สำหรับเลือก adapter และเปิด Auto mode" width="360">

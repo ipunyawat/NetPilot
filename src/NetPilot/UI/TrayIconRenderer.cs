@@ -5,8 +5,8 @@ using NetPilot.Core;
 
 namespace NetPilot.UI;
 
-/// <summary>Draws the tray glyph: a Wi-Fi fan with 1-4 lit bars (plus a small stick for USB), a LAN monitor,
-/// or a dimmed circle with a cross when nothing is connected.</summary>
+/// <summary>Draws the tray glyph: a blue navigation arrow, unlike Windows' own Wi-Fi fan, above a strip with 1-4 lit
+/// segments for Wi-Fi (plus a small stick for USB) or a solid line for LAN. Grey with a red cross when nothing is connected.</summary>
 public static class TrayIconRenderer
 {
     private const string ThemeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -19,40 +19,38 @@ public static class TrayIconRenderer
         var bars = active?.Wifi?.Rssi switch { null => 0, >= -55 => 4, >= -65 => 3, >= -74 => 2, _ => 1 };
         var key = $"{kind}{bars}{light}";
         return Cache.TryGetValue(key, out var icon) ? icon
-            : Cache[key] = Draw(kind, bars, light ? Color.FromArgb(30, 30, 30) : Color.White);
+            : Cache[key] = Draw(kind, bars, light);
     }
 
-    private static Icon Draw(string kind, int bars, Color color)
+    private static Icon Draw(string kind, int bars, bool light)
     {
+        var text = light ? Color.FromArgb(30, 30, 30) : Color.White;
+        var blue = light ? Color.FromArgb(0, 95, 190) : Color.FromArgb(76, 176, 255);
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var dim = Color.FromArgb(80, color);
-            using var on = new Pen(color, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            using var off = new Pen(dim, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            using var fill = new SolidBrush(color);
-            using var dimFill = new SolidBrush(dim);
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var on = new SolidBrush(text);
+            using var off = new SolidBrush(Color.FromArgb(90, text));
+            using var arrow = new SolidBrush(kind == "none" ? Color.FromArgb(140, text) : blue);
+            g.FillPolygon(arrow, new PointF[] { new(15, 0), new(26, 24), new(15, 18.5f), new(4, 24) });
+            // Even coordinates only: at 100% scaling Windows shrinks this to 16 x 16, and the strip stays sharp.
             switch (kind)
             {
                 case "wifi" or "usb":
-                    g.FillEllipse(bars >= 1 ? fill : dimFill, 13, 23, 6, 6);
-                    for (var i = 1; i <= 3; i++)
-                    {
-                        var r = 3 + i * 6;
-                        g.DrawArc(bars > i ? on : off, 16 - r, 26 - r, 2 * r, 2 * r, 225, 90);
-                    }
-                    if (kind == "usb") g.FillRectangle(fill, 25, 22, 6, 9);
+                    for (var i = 0; i < 4; i++) g.FillRectangle(i < bars ? on : off, i * 8, 26, 6, 6);
+                    if (kind == "usb") g.FillRectangle(on, 24, 0, 6, 10);
                     break;
                 case "lan":
-                    g.DrawRectangle(on, 5, 4, 22, 16);
-                    g.DrawLine(on, 16, 20, 16, 28);
-                    g.DrawLine(on, 9, 28, 23, 28);
+                    g.FillRectangle(on, 0, 26, 30, 6);
                     break;
                 default:
-                    g.DrawEllipse(off, 3, 3, 25, 25);
-                    g.DrawLine(on, 11, 11, 20, 20);
-                    g.DrawLine(on, 20, 11, 11, 20);
+                    using (var cross = new Pen(Color.FromArgb(232, 60, 60), 4))
+                    {
+                        g.DrawLine(cross, 21, 21, 30, 30);
+                        g.DrawLine(cross, 30, 21, 21, 30);
+                    }
                     break;
             }
         }
